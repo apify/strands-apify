@@ -14,7 +14,7 @@ from typing import Any
 
 from strands import tool
 
-from .utils import (
+from ._utils import (
     DEFAULT_TIMEOUT_SECS,
     WEBSITE_CONTENT_CRAWLER,
     ApifyToolClient,

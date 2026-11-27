@@ -49,8 +49,8 @@ APIFY_TOKEN=... uv run poe integration-tests
 ## Adding a new Apify tool
 
 1. Identify the Actor on the [Apify Store](https://apify.com/store) and its input schema
-2. Add a new `@tool`-decorated function in the appropriate module (`core.py`, `social_media.py`, or `search_crawling.py`)
-3. Reuse `ApifyToolClient`, `_check_dependency`, `_success_result`, and `_error_result` from `utils.py`
+2. Add a new `@tool`-decorated function in the appropriate module (`_core.py`, `_social_media.py`, or `_search_crawling.py`)
+3. Reuse `ApifyToolClient`, `_check_dependency`, `_success_result`, and `_error_result` from `_utils.py`
 4. Export the function in `__init__.py` and add it to the relevant `APIFY_*_TOOLS` preset list
 5. Add tests covering: happy path, missing token, missing dependency, Actor failure, parameter validation
 

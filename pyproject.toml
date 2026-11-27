@@ -114,7 +114,7 @@ indent-style = "space"
 "**/__init__.py" = [
     "F401", # Unused imports
 ]
-"src/strands_apify/{core,search_crawling,social_media}.py" = [
+"src/strands_apify/_{core,search_crawling,social_media}.py" = [
     "TRY301", # Tools validate inside the `try`, so every failure reaches the one `_error_result` handler
 ]
 "**/{tests}/*" = [

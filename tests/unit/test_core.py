@@ -14,8 +14,7 @@ from conftest import MOCK_FAILED_RUN, MOCK_TIMED_OUT_RUN
 from rich.console import Console
 
 import strands_apify
-from strands_apify import core as apify_core
-from strands_apify.core import (
+from strands_apify._core import (
     apify_get_dataset_items,
     apify_run_actor,
     apify_run_actor_and_get_dataset,
@@ -23,7 +22,7 @@ from strands_apify.core import (
     apify_run_task_and_get_dataset,
     apify_web_fetch,
 )
-from strands_apify.utils import (
+from strands_apify._utils import (
     MAX_ITEMS,
     MAX_MEMORY_MBYTES,
     MAX_TIMEOUT_SECS,
@@ -49,7 +48,7 @@ def _web_fetch_response(status_code: int, body: Any) -> impit.Response:
 @pytest.fixture
 def mock_impit_client() -> Iterator[MagicMock]:
     """Patch `impit.Client` and return the class mock; the `with` block yields `.return_value.__enter__`."""
-    with patch('strands_apify.utils.impit.Client') as client_cls:
+    with patch('strands_apify._utils.impit.Client') as client_cls:
         client_cls.return_value.__enter__.return_value.post.return_value = _web_fetch_response(200, MOCK_WEB_FETCH_BODY)
         yield client_cls
 
@@ -69,15 +68,6 @@ def _make_apify_api_error(status_code: int, message: str) -> Exception:
     return ApifyApiError(response, attempt=1)
 
 
-# --- Module import ---
-
-
-def test_apify_core_module_is_importable() -> None:
-    """Verify that the core module can be imported."""
-    assert apify_core is not None
-    assert apify_core.__name__ == 'strands_apify.core'
-
-
 # --- ApifyToolClient ---
 
 
@@ -91,7 +81,7 @@ def test_client_missing_token(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_client_uses_env_token() -> None:
     """ApifyToolClient passes the env token, the tracking header and the `Origin/strands` user agent marker."""
-    with patch('strands_apify.utils.ApifyClient') as mock_client:
+    with patch('strands_apify._utils.ApifyClient') as mock_client:
         ApifyToolClient()
         mock_client.assert_called_once_with(
             'apify_api_test-token-12345',
@@ -106,7 +96,7 @@ def test_client_uses_env_token() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_actor_success(mock_apify_client: MagicMock) -> None:
     """Successful Actor run returns structured result with run metadata."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper', run_input={'url': 'https://example.com'})
 
     assert result['status'] == 'success'
@@ -122,7 +112,7 @@ def test_run_actor_success(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_actor_default_input(mock_apify_client: MagicMock) -> None:
     """Actor run defaults run_input to empty dict when not provided."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper')
 
     assert result['status'] == 'success'
@@ -134,7 +124,7 @@ def test_run_actor_default_input(mock_apify_client: MagicMock) -> None:
 def test_run_actor_explicit_empty_input(mock_apify_client: MagicMock) -> None:
     """Actor run passes through an explicitly empty dict instead of treating it as falsy."""
     empty_input: dict = {}
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper', run_input=empty_input)
 
     assert result['status'] == 'success'
@@ -145,7 +135,7 @@ def test_run_actor_explicit_empty_input(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_actor_with_memory(mock_apify_client: MagicMock) -> None:
     """Actor run passes memory_mbytes when provided."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_run_actor(actor_id='actor/my-scraper', memory_mbytes=512)
 
     call_kwargs = mock_apify_client.actor.return_value.call.call_args.kwargs
@@ -155,7 +145,7 @@ def test_run_actor_with_memory(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_actor_passes_run_timeout(mock_apify_client: MagicMock) -> None:
     """Actor `timeout_secs` is forwarded to `.call()` as a `run_timeout` timedelta."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_run_actor(actor_id='actor/my-scraper', timeout_secs=42)
 
     call_kwargs = mock_apify_client.actor.return_value.call.call_args.kwargs
@@ -166,7 +156,7 @@ def test_run_actor_passes_run_timeout(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_task_passes_run_timeout(mock_apify_client: MagicMock) -> None:
     """Task `timeout_secs` is forwarded to `.call()` as a `run_timeout` timedelta."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_run_task(task_id='user/my-task', timeout_secs=42)
 
     call_kwargs = mock_apify_client.task.return_value.call.call_args.kwargs
@@ -177,7 +167,7 @@ def test_run_task_passes_run_timeout(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_actor_clamps_timeout_and_memory(mock_apify_client: MagicMock) -> None:
     """An oversized timeout reaches `.call()` capped, and memory is snapped to a power of 2."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper', timeout_secs=86400, memory_mbytes=12345)
 
     assert result['status'] == 'success'
@@ -189,7 +179,7 @@ def test_run_actor_clamps_timeout_and_memory(mock_apify_client: MagicMock) -> No
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_task_clamps_timeout_and_memory(mock_apify_client: MagicMock) -> None:
     """Task runs get the same timeout and memory ceilings as Actor runs."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_task(task_id='user~my-task', timeout_secs=86400, memory_mbytes=100_000)
 
     assert result['status'] == 'success'
@@ -209,7 +199,7 @@ def test_web_fetch_clamps_timeout(mock_impit_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_get_dataset_items_clamps_limit(mock_apify_client: MagicMock) -> None:
     """An oversized `limit` reaches `list_items()` capped."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_get_dataset_items(dataset_id='dataset-123', limit=1_000_000)
 
     mock_apify_client.dataset.return_value.list_items.assert_called_once_with(limit=MAX_ITEMS, offset=0)
@@ -218,7 +208,7 @@ def test_get_dataset_items_clamps_limit(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_actor_and_get_dataset_clamps_dataset_items_limit(mock_apify_client: MagicMock) -> None:
     """An oversized `dataset_items_limit` reaches `list_items()` capped after an Actor run."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_run_actor_and_get_dataset(actor_id='actor/my-scraper', dataset_items_limit=1_000_000)
 
     mock_apify_client.dataset.return_value.list_items.assert_called_once_with(limit=MAX_ITEMS, offset=0)
@@ -227,7 +217,7 @@ def test_run_actor_and_get_dataset_clamps_dataset_items_limit(mock_apify_client:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_task_and_get_dataset_clamps_dataset_items_limit(mock_apify_client: MagicMock) -> None:
     """An oversized `dataset_items_limit` reaches `list_items()` capped after a task run."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_run_task_and_get_dataset(task_id='user~my-task', dataset_items_limit=1_000_000)
 
     mock_apify_client.dataset.return_value.list_items.assert_called_once_with(limit=MAX_ITEMS, offset=0)
@@ -240,7 +230,7 @@ def test_timeout_ceiling_can_be_raised_from_the_environment(
     """A developer can allow longer runs than the default ceiling."""
     monkeypatch.setenv('STRANDS_APIFY_MAX_TIMEOUT_SECS', '3600')
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_run_actor(actor_id='actor/my-scraper', timeout_secs=3600)
 
     call_kwargs = mock_apify_client.actor.return_value.call.call_args.kwargs
@@ -252,7 +242,7 @@ def test_run_actor_failure(mock_apify_client: MagicMock) -> None:
     """Actor run returns error dict when Actor fails and surfaces Apify's statusMessage."""
     mock_apify_client.actor.return_value.call.return_value = MOCK_FAILED_RUN
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper')
 
     assert result['status'] == 'error'
@@ -268,7 +258,7 @@ def test_run_actor_failure_without_status_message(mock_apify_client: MagicMock) 
     run_without_message = MOCK_FAILED_RUN.model_copy(update={'status_message': None})
     mock_apify_client.actor.return_value.call.return_value = run_without_message
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper')
 
     assert result['status'] == 'error'
@@ -283,7 +273,7 @@ def test_run_actor_timeout(mock_apify_client: MagicMock) -> None:
     """Actor run returns error dict when Actor times out."""
     mock_apify_client.actor.return_value.call.return_value = MOCK_TIMED_OUT_RUN
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper')
 
     assert result['status'] == 'error'
@@ -295,7 +285,7 @@ def test_run_actor_api_exception(mock_apify_client: MagicMock) -> None:
     """Actor run returns error dict on API exceptions."""
     mock_apify_client.actor.return_value.call.side_effect = Exception('Connection failed')
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper')
 
     assert result['status'] == 'error'
@@ -307,7 +297,7 @@ def test_run_actor_none_response(mock_apify_client: MagicMock) -> None:
     """Actor run returns error dict when ActorClient.call() returns None."""
     mock_apify_client.actor.return_value.call.return_value = None
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper')
 
     assert result['status'] == 'error'
@@ -320,7 +310,7 @@ def test_run_actor_apify_api_error_401(mock_apify_client: MagicMock) -> None:
     error = _make_apify_api_error(401, 'Unauthorized')
     mock_apify_client.actor.return_value.call.side_effect = error
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/my-scraper')
 
     assert result['status'] == 'error'
@@ -333,7 +323,7 @@ def test_run_actor_apify_api_error_404(mock_apify_client: MagicMock) -> None:
     error = _make_apify_api_error(404, 'Actor not found')
     mock_apify_client.actor.return_value.call.side_effect = error
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor(actor_id='actor/nonexistent')
 
     assert result['status'] == 'error'
@@ -346,7 +336,7 @@ def test_run_actor_apify_api_error_404(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_get_dataset_items_success(mock_apify_client: MagicMock) -> None:
     """Successful dataset retrieval returns structured result with items."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_get_dataset_items(dataset_id='dataset-WkC9gct8rq1uR5vDZ')
 
     assert result['status'] == 'success'
@@ -360,7 +350,7 @@ def test_get_dataset_items_success(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_get_dataset_items_with_pagination(mock_apify_client: MagicMock) -> None:
     """dataset retrieval passes limit and offset."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_get_dataset_items(dataset_id='dataset-xyz', limit=50, offset=10)
 
     mock_apify_client.dataset.return_value.list_items.assert_called_once_with(limit=50, offset=10)
@@ -373,7 +363,7 @@ def test_get_dataset_items_empty(mock_apify_client: MagicMock) -> None:
     mock_list_result.items = []
     mock_apify_client.dataset.return_value.list_items.return_value = mock_list_result
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_get_dataset_items(dataset_id='dataset-empty')
 
     assert result['status'] == 'success'
@@ -387,7 +377,7 @@ def test_get_dataset_items_empty(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_actor_and_get_dataset_success(mock_apify_client: MagicMock) -> None:
     """Combined run + dataset fetch returns structured result with metadata and items."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor_and_get_dataset(
             actor_id='actor/my-scraper',
             run_input={'url': 'https://example.com'},
@@ -408,7 +398,7 @@ def test_run_actor_and_get_dataset_actor_failure(mock_apify_client: MagicMock) -
     """Combined tool returns error dict when the Actor fails."""
     mock_apify_client.actor.return_value.call.return_value = MOCK_FAILED_RUN
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_actor_and_get_dataset(actor_id='actor/my-scraper')
 
     assert result['status'] == 'error'
@@ -421,7 +411,7 @@ def test_run_actor_and_get_dataset_actor_failure(mock_apify_client: MagicMock) -
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_task_success(mock_apify_client: MagicMock) -> None:
     """Successful task run returns structured result with run metadata."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_task(task_id='user~my-task', task_input={'query': 'test'})
 
     assert result['status'] == 'success'
@@ -435,7 +425,7 @@ def test_run_task_success(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_task_no_input(mock_apify_client: MagicMock) -> None:
     """task run omits task_input kwarg when not provided."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_task(task_id='user~my-task')
 
     assert result['status'] == 'success'
@@ -446,7 +436,7 @@ def test_run_task_no_input(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_task_with_memory(mock_apify_client: MagicMock) -> None:
     """task run passes memory_mbytes when provided."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_run_task(task_id='user~my-task', memory_mbytes=1024)
 
     call_kwargs = mock_apify_client.task.return_value.call.call_args.kwargs
@@ -458,7 +448,7 @@ def test_run_task_failure(mock_apify_client: MagicMock) -> None:
     """task run returns error dict when task fails."""
     mock_apify_client.task.return_value.call.return_value = MOCK_FAILED_RUN
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_task(task_id='user~my-task')
 
     assert result['status'] == 'error'
@@ -470,7 +460,7 @@ def test_run_task_none_response(mock_apify_client: MagicMock) -> None:
     """task run returns error dict when TaskClient.call() returns None."""
     mock_apify_client.task.return_value.call.return_value = None
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_task(task_id='user~my-task')
 
     assert result['status'] == 'error'
@@ -483,7 +473,7 @@ def test_run_task_apify_api_error_401(mock_apify_client: MagicMock) -> None:
     error = _make_apify_api_error(401, 'Unauthorized')
     mock_apify_client.task.return_value.call.side_effect = error
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_task(task_id='user~my-task')
 
     assert result['status'] == 'error'
@@ -496,7 +486,7 @@ def test_run_task_apify_api_error_401(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_task_and_get_dataset_success(mock_apify_client: MagicMock) -> None:
     """Combined task run + dataset fetch returns structured result with metadata and items."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_task_and_get_dataset(
             task_id='user~my-task',
             task_input={'query': 'test'},
@@ -515,7 +505,7 @@ def test_run_task_and_get_dataset_task_failure(mock_apify_client: MagicMock) -> 
     """Combined task tool returns error dict when the task fails."""
     mock_apify_client.task.return_value.call.return_value = MOCK_FAILED_RUN
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_run_task_and_get_dataset(task_id='user~my-task')
 
     assert result['status'] == 'error'
@@ -744,8 +734,8 @@ def test_web_fetch_panel_escapes_page_markup(mock_impit_client: MagicMock) -> No
     output = io.StringIO()
 
     with (
-        patch('strands_apify.utils._panels_enabled', return_value=True),
-        patch('strands_apify.utils.console', Console(file=output, width=200)),
+        patch('strands_apify._utils._panels_enabled', return_value=True),
+        patch('strands_apify._utils.console', Console(file=output, width=200)),
     ):
         result = apify_web_fetch(url='https://example.com')
 
@@ -916,7 +906,7 @@ def test_run_task_and_get_dataset_negative_dataset_offset() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_missing_apify_client_run_actor() -> None:
     """apify_run_actor returns error dict when apify-client is not installed."""
-    with patch('strands_apify.utils.HAS_APIFY_CLIENT', new=False):
+    with patch('strands_apify._utils.HAS_APIFY_CLIENT', new=False):
         result = apify_run_actor(actor_id='test/actor')
 
     assert result['status'] == 'error'
@@ -926,7 +916,7 @@ def test_missing_apify_client_run_actor() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_missing_apify_client_get_dataset() -> None:
     """apify_get_dataset_items returns error dict when apify-client is not installed."""
-    with patch('strands_apify.utils.HAS_APIFY_CLIENT', new=False):
+    with patch('strands_apify._utils.HAS_APIFY_CLIENT', new=False):
         result = apify_get_dataset_items(dataset_id='dataset-123')
 
     assert result['status'] == 'error'
@@ -936,7 +926,7 @@ def test_missing_apify_client_get_dataset() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_missing_apify_client_run_and_get() -> None:
     """apify_run_actor_and_get_dataset returns error dict when apify-client is not installed."""
-    with patch('strands_apify.utils.HAS_APIFY_CLIENT', new=False):
+    with patch('strands_apify._utils.HAS_APIFY_CLIENT', new=False):
         result = apify_run_actor_and_get_dataset(actor_id='test/actor')
 
     assert result['status'] == 'error'
@@ -946,7 +936,7 @@ def test_missing_apify_client_run_and_get() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_missing_apify_client_run_task() -> None:
     """apify_run_task returns error dict when apify-client is not installed."""
-    with patch('strands_apify.utils.HAS_APIFY_CLIENT', new=False):
+    with patch('strands_apify._utils.HAS_APIFY_CLIENT', new=False):
         result = apify_run_task(task_id='user~my-task')
 
     assert result['status'] == 'error'
@@ -956,7 +946,7 @@ def test_missing_apify_client_run_task() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_missing_apify_client_run_task_and_get() -> None:
     """apify_run_task_and_get_dataset returns error dict when apify-client is not installed."""
-    with patch('strands_apify.utils.HAS_APIFY_CLIENT', new=False):
+    with patch('strands_apify._utils.HAS_APIFY_CLIENT', new=False):
         result = apify_run_task_and_get_dataset(task_id='user~my-task')
 
     assert result['status'] == 'error'
@@ -966,7 +956,7 @@ def test_missing_apify_client_run_task_and_get() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_missing_apify_client_web_fetch(mock_impit_client: MagicMock) -> None:
     """apify_web_fetch returns error dict when apify-client is not installed."""
-    with patch('strands_apify.utils.HAS_APIFY_CLIENT', new=False):
+    with patch('strands_apify._utils.HAS_APIFY_CLIENT', new=False):
         result = apify_web_fetch(url='https://example.com')
 
     assert result['status'] == 'error'

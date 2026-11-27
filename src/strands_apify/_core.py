@@ -16,7 +16,7 @@ from typing import Any
 from rich.markup import escape
 from strands import tool
 
-from .utils import (
+from ._utils import (
     DEFAULT_DATASET_ITEMS_LIMIT,
     DEFAULT_TIMEOUT_SECS,
     DEFAULT_WEB_FETCH_TIMEOUT_SECS,

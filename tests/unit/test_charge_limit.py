@@ -44,7 +44,7 @@ def test_runs_carry_the_charge_limit(
 ) -> None:
     monkeypatch.setenv(ENV_VAR, '0.1')
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = run()
 
     assert result['status'] == 'success', result['content'][0]['text']
@@ -65,7 +65,7 @@ def test_runs_have_no_charge_limit_by_default(
     if value is not None:
         monkeypatch.setenv(ENV_VAR, value)
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = run()
 
     assert result['status'] == 'success', result['content'][0]['text']
@@ -84,7 +84,7 @@ def test_an_invalid_charge_limit_fails_the_run(
 ) -> None:
     monkeypatch.setenv(ENV_VAR, value)
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = run()
 
     assert result['status'] == 'error'
