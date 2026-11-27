@@ -56,9 +56,14 @@ from strands_apify import (
     apify_ecommerce_scraper,
 )
 
+# Explicit token, one shared client and per-agent settings (sync and async tools)
+from strands_apify import ApifyTools, ApifyToolsAsync
+
 # Low-level client wrapper, exposed for advanced use cases
 from strands_apify import ApifyToolClient
 ```
+
+Import only from `strands_apify`. The implementation modules are private.
 
 ## Quick start
 
@@ -69,6 +74,30 @@ from strands_apify import APIFY_CORE_TOOLS
 agent = Agent(tools=APIFY_CORE_TOOLS)
 agent("Scrape https://example.com and summarize the content.")
 ```
+
+## ApifyTools and ApifyToolsAsync
+
+```python
+from strands import Agent
+from strands_apify import ApifyTools, ApifyToolsAsync
+
+apify = ApifyTools(
+    apify_token="...",           # defaults to APIFY_TOKEN
+    tools="core",                # "core", "search", "social", "all" or a list of tool names
+    max_total_charge_usd=0.50,   # defaults to STRANDS_APIFY_MAX_TOTAL_CHARGE_USD
+    mark_output_untrusted=True,  # defaults to STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED
+)
+agent = Agent(tools=[apify])  # one shared client, closed on agent.cleanup()
+```
+
+- A Strands `ToolProvider`. Its tools have the same names, parameters and descriptions as
+  the module-level tools. The arguments override the matching environment variables.
+- The constructor raises `ValueError` without a token, for an unknown tool name or preset,
+  and for a `max_total_charge_usd` that isn't a positive number.
+- Outside an agent: `with ApifyTools(...) as apify:` or `apify.close()`.
+- `ApifyToolsAsync` takes the same arguments and has the same tools as `async` functions on
+  `ApifyClientAsync`, so a long Actor run doesn't hold a worker thread. Outside an agent:
+  `async with ApifyToolsAsync(...) as apify:` or `await apify.aclose()`.
 
 ## Tool inventory
 
@@ -141,8 +170,9 @@ plain payload.
 
 - `APIFY_ALL_TOOLS` exists for convenience but registering 18 tools at once can
   overwhelm an LLM. Prefer the focused presets or individual imports.
-- Each tool calls Apify Actors synchronously via the `apify-client` package and
-  blocks until the run completes (or hits `timeout_secs`). `apify_web_fetch` is the
+- Each module-level tool and `ApifyTools` tool calls Apify Actors synchronously via the
+  `apify-client` package and blocks until the run completes (or hits `timeout_secs`).
+  `ApifyToolsAsync` awaits the run instead. `apify_web_fetch` is the
   exception: it sends one HTTP request to the Web Fetch Actor in standby mode.
 - Numeric values the agent supplies are capped before calling Apify: `timeout_secs`
   600, `memory_mbytes` 32768 (snapped to a power of 2), item limits (`limit`,

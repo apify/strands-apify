@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "strands-apify"
 version = "0.3.0"
-description = "Apify web scraping, social media, search and automation tools for Strands Agents SDK"
+description = "Apify integration for Strands Agents: tools that run Apify Actors to scrape websites, search engines, social media and e-commerce sites."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -13,16 +13,19 @@ license-files = ["LICENSE", "NOTICE"]
 authors = [
     {name = "Apify", email = "support@apify.com"}
 ]
-keywords = ["strands", "agents", "ai", "tool", "apify", "web-scraping", "automation", "social-media", "scraping"]
+keywords = ["agents", "ai", "apify", "automation", "crawler", "llm", "scraper", "scraping", "social-media", "strands", "strands-agents", "tools", "web-scraping"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
 ]
 dependencies = [
     "strands-agents>=1.0.0,<2.0.0",
@@ -33,6 +36,7 @@ dependencies = [
 
 [project.urls]
 "Homepage" = "https://apify.com"
+"Documentation" = "https://docs.apify.com/integrations/strands-agents"
 "Source" = "https://github.com/apify/strands-apify"
 "Release Notes" = "https://github.com/apify/strands-apify/releases"
 "Issue Tracker" = "https://github.com/apify/strands-apify/issues"
@@ -56,6 +60,7 @@ source-include = [
     "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
+    "UPGRADING.md",
     "llms.txt",
 ]
 
