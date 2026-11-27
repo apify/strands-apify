@@ -303,6 +303,154 @@ def _validate_non_negative(value: int, name: str) -> None:
         raise ValueError(f"'{name}' must be a non-negative integer, got {value}.")
 
 
+# Calls to the Apify platform: everything except the I/O, so the sync and async clients behave the same.
+
+
+def _actor_call_kwargs(
+    actor_id: str,
+    run_input: dict[str, Any] | None,
+    timeout_secs: int,
+    memory_mbytes: int | None,
+    build: str | None,
+) -> dict[str, Any]:
+    """Validate and clamp the arguments of an Actor run and return the keyword arguments for `.call()`."""
+    _validate_identifier(actor_id, 'actor_id')
+    _validate_positive(timeout_secs, 'timeout_secs')
+    if memory_mbytes is not None:
+        _validate_positive(memory_mbytes, 'memory_mbytes')
+        memory_mbytes = _clamp_memory(memory_mbytes)
+    timeout_secs = _clamp_timeout(timeout_secs)
+
+    call_kwargs: dict[str, Any] = {
+        'run_input': run_input if run_input is not None else {},
+        'run_timeout': timedelta(seconds=timeout_secs),
+        'max_total_charge_usd': _charge_limit(),
+        'logger': None,
+    }
+    if memory_mbytes is not None:
+        call_kwargs['memory_mbytes'] = memory_mbytes
+    if build is not None:
+        call_kwargs['build'] = build
+    return call_kwargs
+
+
+def _task_call_kwargs(
+    task_id: str,
+    task_input: dict[str, Any] | None,
+    timeout_secs: int,
+    memory_mbytes: int | None,
+) -> dict[str, Any]:
+    """Validate and clamp the arguments of a task run and return the keyword arguments for `.call()`."""
+    _validate_identifier(task_id, 'task_id')
+    _validate_positive(timeout_secs, 'timeout_secs')
+    if memory_mbytes is not None:
+        _validate_positive(memory_mbytes, 'memory_mbytes')
+        memory_mbytes = _clamp_memory(memory_mbytes)
+    timeout_secs = _clamp_timeout(timeout_secs)
+
+    call_kwargs: dict[str, Any] = {
+        'run_timeout': timedelta(seconds=timeout_secs),
+        'max_total_charge_usd': _charge_limit(),
+    }
+    if task_input is not None:
+        call_kwargs['task_input'] = task_input
+    if memory_mbytes is not None:
+        call_kwargs['memory_mbytes'] = memory_mbytes
+    return call_kwargs
+
+
+def _run_metadata(run: 'Run | None', label: str) -> dict[str, Any]:
+    """Raise unless the run finished successfully, then return its metadata."""
+    if run is None:
+        raise RuntimeError(f'{label} returned no run data (possible wait timeout).')
+    _check_run_status(run, label)
+    return {
+        'run_id': run.id,
+        'status': run.status,
+        'dataset_id': run.default_dataset_id,
+        'started_at': run.started_at.isoformat(),
+        'finished_at': run.finished_at.isoformat() if run.finished_at else None,
+    }
+
+
+def _dataset_page(dataset_id: str, limit: int, offset: int) -> tuple[int, int]:
+    """Validate a dataset page request and return the clamped `limit` and the `offset`."""
+    _validate_identifier(dataset_id, 'dataset_id')
+    _validate_positive(limit, 'limit')
+    _validate_non_negative(offset, 'offset')
+    return _clamp_items(limit), offset
+
+
+def _validate_dataset_items_args(dataset_items_limit: int, dataset_items_offset: int) -> None:
+    """Validate the dataset arguments of the run-and-fetch calls before the run starts."""
+    _validate_positive(dataset_items_limit, 'dataset_items_limit')
+    _validate_non_negative(dataset_items_offset, 'dataset_items_offset')
+
+
+def _web_fetch_request(
+    url: str,
+    formats: list[WebFetchFormat] | None,
+    headers: dict[str, str] | None,
+    wait_ms: int | None,
+    timeout_secs: int,
+) -> tuple[dict[str, Any], int]:
+    """Validate a Web Fetch request and return the request body and the clamped timeout.
+
+    The Actor validates `formats` and `wait` itself and rejects bad values with a 400 that names the problem.
+    """
+    _validate_url(url)
+    _validate_positive(timeout_secs, 'timeout_secs')
+    # An empty list makes the Actor pick a format itself, which could not be mapped back into the result.
+    request_body: dict[str, Any] = {'url': url, 'formats': formats or ['markdown']}
+    if headers:
+        request_body['headers'] = headers
+    if wait_ms is not None:
+        request_body['wait'] = wait_ms
+    return request_body, _clamp_timeout(timeout_secs)
+
+
+def _web_fetch_headers(token: str | None) -> dict[str, str]:
+    """Return the headers of a Web Fetch request."""
+    # Requests in standby mode bypass ApifyClient, so the tracking header has to be sent here explicitly.
+    return {
+        **TRACKING_HEADER,
+        'Authorization': f'Bearer {token}',
+        'Content-Type': 'application/json',
+    }
+
+
+def _web_fetch_transport_error(e: impit.TransportError) -> RuntimeError:
+    """Turn a transport failure of a Web Fetch request into a readable error."""
+    reason = str(e).partition('\n')[0]
+    return RuntimeError(f'Request to Web Fetch at {WEB_FETCH_URL} failed: {reason}')
+
+
+def _web_fetch_result(response: impit.Response, request_body: dict[str, Any]) -> dict[str, Any]:
+    """Raise on a failed Web Fetch response, then return the requested formats of the fetched page."""
+    # Check the status before parsing: gateway error pages are not guaranteed to be JSON.
+    if response.status_code >= HTTP_ERROR_STATUS:
+        raise RuntimeError(_web_fetch_error_message(response))
+    try:
+        data = response.json()
+    except (ValueError, impit.DecodingError) as e:
+        raise RuntimeError('Web Fetch returned a response that is not valid JSON.') from e
+    if not isinstance(data, dict):
+        # A malformed service response, not a wrong argument type from the caller.
+        raise RuntimeError('Web Fetch returned an unexpected response body.')  # noqa: TRY004
+
+    url = request_body['url']
+    fetch = data.get('fetch') or {}
+    metadata = data.get('metadata') or {}
+    # The target page's own status. Error pages still carry content, so it is returned rather than raised.
+    return {
+        'url': url,
+        'final_url': fetch.get('loadedUrl') or url,
+        'title': metadata.get('title'),
+        'http_status': fetch.get('httpStatusCode'),
+        **{f: data.get(f) for f in request_body['formats']},
+    }
+
+
 class ApifyToolClient:
     """Helper class encapsulating Apify API interactions via apify-client."""
 
@@ -327,36 +475,9 @@ class ApifyToolClient:
         build: str | None = None,
     ) -> dict[str, Any]:
         """Run an Apify Actor synchronously and return run metadata."""
-        _validate_identifier(actor_id, 'actor_id')
-        _validate_positive(timeout_secs, 'timeout_secs')
-        if memory_mbytes is not None:
-            _validate_positive(memory_mbytes, 'memory_mbytes')
-            memory_mbytes = _clamp_memory(memory_mbytes)
-        timeout_secs = _clamp_timeout(timeout_secs)
-
-        call_kwargs: dict[str, Any] = {
-            'run_input': run_input if run_input is not None else {},
-            'run_timeout': timedelta(seconds=timeout_secs),
-            'max_total_charge_usd': _charge_limit(),
-            'logger': None,
-        }
-        if memory_mbytes is not None:
-            call_kwargs['memory_mbytes'] = memory_mbytes
-        if build is not None:
-            call_kwargs['build'] = build
-
+        call_kwargs = _actor_call_kwargs(actor_id, run_input, timeout_secs, memory_mbytes, build)
         actor_run = self.client.actor(actor_id).call(**call_kwargs)
-        if actor_run is None:
-            raise RuntimeError(f'Actor {actor_id} returned no run data (possible wait timeout).')
-        _check_run_status(actor_run, f'Actor {actor_id}')
-
-        return {
-            'run_id': actor_run.id,
-            'status': actor_run.status,
-            'dataset_id': actor_run.default_dataset_id,
-            'started_at': actor_run.started_at.isoformat(),
-            'finished_at': actor_run.finished_at.isoformat() if actor_run.finished_at else None,
-        }
+        return _run_metadata(actor_run, f'Actor {actor_id}')
 
     def get_dataset_items(
         self,
@@ -365,11 +486,7 @@ class ApifyToolClient:
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """Fetch items from an Apify dataset."""
-        _validate_identifier(dataset_id, 'dataset_id')
-        _validate_positive(limit, 'limit')
-        _validate_non_negative(offset, 'offset')
-        limit = _clamp_items(limit)
-
+        limit, offset = _dataset_page(dataset_id, limit, offset)
         result = self.client.dataset(dataset_id).list_items(limit=limit, offset=offset)
         return list(result.items)
 
@@ -384,19 +501,9 @@ class ApifyToolClient:
         dataset_items_offset: int = 0,
     ) -> dict[str, Any]:
         """Run an Actor synchronously, then fetch its default dataset items."""
-        _validate_positive(dataset_items_limit, 'dataset_items_limit')
-        _validate_non_negative(dataset_items_offset, 'dataset_items_offset')
-
-        run_metadata = self.run_actor(
-            actor_id=actor_id,
-            run_input=run_input,
-            timeout_secs=timeout_secs,
-            memory_mbytes=memory_mbytes,
-            build=build,
-        )
-        items = self.get_dataset_items(
-            dataset_id=run_metadata['dataset_id'], limit=dataset_items_limit, offset=dataset_items_offset
-        )
+        _validate_dataset_items_args(dataset_items_limit, dataset_items_offset)
+        run_metadata = self.run_actor(actor_id, run_input, timeout_secs, memory_mbytes, build)
+        items = self.get_dataset_items(run_metadata['dataset_id'], dataset_items_limit, dataset_items_offset)
         return {**run_metadata, 'items': items}
 
     def web_fetch(
@@ -407,58 +514,18 @@ class ApifyToolClient:
         wait_ms: int | None = None,
         timeout_secs: int = DEFAULT_WEB_FETCH_TIMEOUT_SECS,
     ) -> dict[str, Any]:
-        """Fetch a single URL through the Web Fetch Actor in standby mode and return the requested formats.
-
-        The Actor validates `formats` and `wait` itself and rejects bad values with a 400 that names the problem.
-        """
-        _validate_url(url)
-        _validate_positive(timeout_secs, 'timeout_secs')
-        timeout_secs = _clamp_timeout(timeout_secs)
-        # An empty list makes the Actor pick a format itself, which this method could not map back into the result.
-        formats = formats or ['markdown']
-
-        request_body: dict[str, Any] = {'url': url, 'formats': formats}
-        if headers:
-            request_body['headers'] = headers
-        if wait_ms is not None:
-            request_body['wait'] = wait_ms
-
-        # Requests in standby mode bypass ApifyClient, so the tracking header has to be sent here explicitly.
+        """Fetch a single URL through the Web Fetch Actor in standby mode and return the requested formats."""
+        request_body, timeout_secs = _web_fetch_request(url, formats, headers, wait_ms, timeout_secs)
         with impit.Client(timeout=timeout_secs) as client:
             try:
                 response = client.post(
                     WEB_FETCH_URL,
                     content=json.dumps(request_body),
-                    headers={
-                        **TRACKING_HEADER,
-                        'Authorization': f'Bearer {self.client.token}',
-                        'Content-Type': 'application/json',
-                    },
+                    headers=_web_fetch_headers(self.client.token),
                 )
             except impit.TransportError as e:
-                reason = str(e).partition('\n')[0]
-                raise RuntimeError(f'Request to Web Fetch at {WEB_FETCH_URL} failed: {reason}') from e
-            # Check the status before parsing: gateway error pages are not guaranteed to be JSON.
-            if response.status_code >= HTTP_ERROR_STATUS:
-                raise RuntimeError(_web_fetch_error_message(response))
-            try:
-                data = response.json()
-            except (ValueError, impit.DecodingError) as e:
-                raise RuntimeError('Web Fetch returned a response that is not valid JSON.') from e
-        if not isinstance(data, dict):
-            # A malformed service response, not a wrong argument type from the caller.
-            raise RuntimeError('Web Fetch returned an unexpected response body.')  # noqa: TRY004
-
-        fetch = data.get('fetch') or {}
-        metadata = data.get('metadata') or {}
-        # The target page's own status. Error pages still carry content, so it is returned rather than raised.
-        return {
-            'url': url,
-            'final_url': fetch.get('loadedUrl') or url,
-            'title': metadata.get('title'),
-            'http_status': fetch.get('httpStatusCode'),
-            **{f: data.get(f) for f in formats},
-        }
+                raise _web_fetch_transport_error(e) from e
+            return _web_fetch_result(response, request_body)
 
     def run_task(
         self,
@@ -468,34 +535,9 @@ class ApifyToolClient:
         memory_mbytes: int | None = None,
     ) -> dict[str, Any]:
         """Run an Apify task synchronously and return run metadata."""
-        _validate_identifier(task_id, 'task_id')
-        _validate_positive(timeout_secs, 'timeout_secs')
-        if memory_mbytes is not None:
-            _validate_positive(memory_mbytes, 'memory_mbytes')
-            memory_mbytes = _clamp_memory(memory_mbytes)
-        timeout_secs = _clamp_timeout(timeout_secs)
-
-        call_kwargs: dict[str, Any] = {
-            'run_timeout': timedelta(seconds=timeout_secs),
-            'max_total_charge_usd': _charge_limit(),
-        }
-        if task_input is not None:
-            call_kwargs['task_input'] = task_input
-        if memory_mbytes is not None:
-            call_kwargs['memory_mbytes'] = memory_mbytes
-
+        call_kwargs = _task_call_kwargs(task_id, task_input, timeout_secs, memory_mbytes)
         task_run = self.client.task(task_id).call(**call_kwargs)
-        if task_run is None:
-            raise RuntimeError(f'Task {task_id} returned no run data (possible wait timeout).')
-        _check_run_status(task_run, f'Task {task_id}')
-
-        return {
-            'run_id': task_run.id,
-            'status': task_run.status,
-            'dataset_id': task_run.default_dataset_id,
-            'started_at': task_run.started_at.isoformat(),
-            'finished_at': task_run.finished_at.isoformat() if task_run.finished_at else None,
-        }
+        return _run_metadata(task_run, f'Task {task_id}')
 
     def run_task_and_get_dataset(  # noqa: PLR0917
         self,
@@ -507,16 +549,7 @@ class ApifyToolClient:
         dataset_items_offset: int = 0,
     ) -> dict[str, Any]:
         """Run a task synchronously, then fetch its default dataset items."""
-        _validate_positive(dataset_items_limit, 'dataset_items_limit')
-        _validate_non_negative(dataset_items_offset, 'dataset_items_offset')
-
-        run_metadata = self.run_task(
-            task_id=task_id,
-            task_input=task_input,
-            timeout_secs=timeout_secs,
-            memory_mbytes=memory_mbytes,
-        )
-        items = self.get_dataset_items(
-            dataset_id=run_metadata['dataset_id'], limit=dataset_items_limit, offset=dataset_items_offset
-        )
+        _validate_dataset_items_args(dataset_items_limit, dataset_items_offset)
+        run_metadata = self.run_task(task_id, task_input, timeout_secs, memory_mbytes)
+        items = self.get_dataset_items(run_metadata['dataset_id'], dataset_items_limit, dataset_items_offset)
         return {**run_metadata, 'items': items}
