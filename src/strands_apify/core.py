@@ -8,11 +8,9 @@ Available Tools:
 - apify_run_task: Run a saved Actor task with optional input overrides
 - apify_run_task_and_get_dataset: Run a task and fetch results in one step
 - apify_web_fetch: Fetch a single URL as Markdown, HTML, text, links or raw content
-- apify_scrape_url: Deprecated, use apify_web_fetch
 """
 
 import json
-import warnings
 from typing import Any
 
 from rich.markup import escape
@@ -20,13 +18,10 @@ from strands import tool
 
 from .utils import (
     DEFAULT_DATASET_ITEMS_LIMIT,
-    DEFAULT_SCRAPE_TIMEOUT_SECS,
     DEFAULT_TIMEOUT_SECS,
     DEFAULT_WEB_FETCH_TIMEOUT_SECS,
     WEB_FETCH_ACTOR,
-    WEBSITE_CONTENT_CRAWLER,
     ApifyToolClient,
-    CrawlerType,
     WebFetchFormat,
     _check_dependency,
     _error_result,
@@ -351,46 +346,6 @@ def apify_web_fetch(
         )
     except Exception as e:
         return _error_result(e, 'apify_web_fetch')
-
-
-@tool
-def apify_scrape_url(
-    url: str,
-    timeout_secs: int = DEFAULT_SCRAPE_TIMEOUT_SECS,
-    crawler_type: CrawlerType = 'cheerio',
-) -> dict[str, Any]:
-    """Deprecated: use apify_web_fetch instead. Scrape a single URL and return its content as Markdown.
-
-    Args:
-        url: The URL to scrape, e.g. "https://example.com".
-        timeout_secs: Maximum time in seconds to wait for scraping to finish (clamped to 600 max by default).
-            Defaults to 120.
-        crawler_type: Website Content Crawler engine: "cheerio" (default), "playwright:adaptive" or
-            "playwright:firefox".
-
-    Returns:
-        Dict with status and content containing the Markdown content of the scraped page.
-    """
-    warnings.warn(
-        'apify_scrape_url is deprecated and will be removed in a future release. Use apify_web_fetch.',
-        FutureWarning,
-        # Strands' tool wrapper adds a frame between the caller and this function.
-        stacklevel=3,
-    )
-    try:
-        _check_dependency()
-        client = ApifyToolClient()
-        content = client.scrape_url(url=url, timeout_secs=timeout_secs, crawler_type=crawler_type)
-        return _success_result(
-            text=content,
-            untrusted_source=f'apify:{WEBSITE_CONTENT_CRAWLER}',
-            panel_body=(
-                f'[green]URL scraped successfully[/green]\nURL: {url}\nContent length: {len(content)} characters'
-            ),
-            panel_title='Apify: Scrape URL',
-        )
-    except Exception as e:
-        return _error_result(e, 'apify_scrape_url')
 
 
 APIFY_CORE_TOOLS = [

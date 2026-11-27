@@ -17,12 +17,9 @@ from strands_apify import (
     apify_run_actor_and_get_dataset,
     apify_run_task,
     apify_run_task_and_get_dataset,
-    apify_scrape_url,
 )
 
 ENV_VAR = 'STRANDS_APIFY_MAX_TOTAL_CHARGE_USD'
-
-ignore_scrape_deprecation = pytest.mark.filterwarnings('ignore:apify_scrape_url is deprecated:FutureWarning')
 
 # Every tool that starts a run, with the sub-client whose `.call()` receives the limit.
 RUNS = [
@@ -33,12 +30,6 @@ RUNS = [
     pytest.param(lambda: apify_run_task(task_id='user~my-task'), 'task', id='run_task'),
     pytest.param(lambda: apify_run_task_and_get_dataset(task_id='user~my-task'), 'task', id='run_task_and_get_dataset'),
     pytest.param(lambda: apify_google_search_scraper(search_query='test'), 'actor', id='google_search_scraper'),
-    pytest.param(
-        lambda: apify_scrape_url(url='https://example.com'),
-        'actor',
-        id='scrape_url',
-        marks=ignore_scrape_deprecation,
-    ),
 ]
 
 

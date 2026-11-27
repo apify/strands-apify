@@ -54,8 +54,6 @@ from strands_apify import (
     apify_youtube_scraper,
     apify_website_content_crawler,
     apify_ecommerce_scraper,
-    # Deprecated
-    apify_scrape_url,  # use apify_web_fetch
 )
 
 # Low-level client wrapper, exposed for advanced use cases
@@ -105,10 +103,6 @@ fetch a single web page.
 - `apify_youtube_scraper` → `streamers/youtube-scraper`
 - `apify_website_content_crawler` → `apify/website-content-crawler` (multi-page crawl)
 - `apify_ecommerce_scraper` → `apify/e-commerce-scraping-tool`
-
-### Deprecated (1)
-- `apify_scrape_url(url, crawler_type="cheerio", ...)` - deprecated, use `apify_web_fetch`.
-  Not in `APIFY_CORE_TOOLS`; still importable directly, works and emits a `FutureWarning`.
 
 ## Return shape
 

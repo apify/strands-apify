@@ -23,7 +23,6 @@ from strands_apify import (
     apify_run_actor_and_get_dataset,
     apify_run_task,
     apify_run_task_and_get_dataset,
-    apify_scrape_url,
     apify_web_fetch,
 )
 
@@ -39,8 +38,6 @@ WRAPPER = re.compile(
     re.DOTALL,
 )
 ENV_VAR = 'STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED'
-
-ignore_scrape_deprecation = pytest.mark.filterwarnings('ignore:apify_scrape_url is deprecated:FutureWarning')
 
 # Tools whose output is third-party content, with the source the wrapper names.
 WRAPPED = [
@@ -71,12 +68,6 @@ WRAPPED = [
         lambda: apify_instagram_scraper(search_query='cooking'),
         'apify:apify/instagram-scraper',
         id='instagram_scraper',
-    ),
-    pytest.param(
-        lambda: apify_scrape_url(url='https://example.com'),
-        'apify:apify/website-content-crawler',
-        id='scrape_url',
-        marks=ignore_scrape_deprecation,
     ),
 ]
 
@@ -113,7 +104,6 @@ def test_third_party_content_is_wrapped(mock_apify_client: MagicMock, run: Calla
         result = run()
 
     assert result['status'] == 'success'
-    # Checks only the wrapper: `apify_scrape_url` returns Markdown, the others JSON.
     _inner(result['content'][0]['text'], source)
 
 

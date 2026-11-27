@@ -21,7 +21,6 @@ from strands_apify.core import (
     apify_run_actor_and_get_dataset,
     apify_run_task,
     apify_run_task_and_get_dataset,
-    apify_scrape_url,
     apify_web_fetch,
 )
 from strands_apify.utils import (
@@ -33,21 +32,12 @@ from strands_apify.utils import (
     ApifyToolClient,
 )
 
-MOCK_SCRAPED_ITEM = {
-    'url': 'https://example.com',
-    'markdown': '# Example Domain\n\nThis domain is for use in illustrative examples.',
-    'text': 'Example Domain. This domain is for use in illustrative examples.',
-}
-
 MOCK_WEB_FETCH_BODY = {
     'url': 'https://example.com',
     'fetch': {'loadedUrl': 'https://example.com/', 'httpStatusCode': 200, 'contentType': 'text/html; charset=utf-8'},
     'metadata': {'title': 'Example Domain'},
     'markdown': '# Example Domain\n\nThis domain is for use in illustrative examples.',
 }
-
-# apify_scrape_url is deprecated; tests that call it for other reasons ignore its FutureWarning.
-ignore_scrape_deprecation = pytest.mark.filterwarnings('ignore:apify_scrape_url is deprecated:FutureWarning')
 
 
 def _web_fetch_response(status_code: int, body: Any) -> impit.Response:
@@ -184,18 +174,6 @@ def test_run_task_passes_run_timeout(mock_apify_client: MagicMock) -> None:
     assert 'timeout_secs' not in call_kwargs
 
 
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_passes_run_timeout(mock_apify_client: MagicMock) -> None:
-    """Scrape `timeout_secs` is forwarded to `.call()` as a `run_timeout` timedelta."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
-        apify_scrape_url(url='https://example.com', timeout_secs=42)
-
-    call_kwargs = mock_apify_client.actor.return_value.call.call_args.kwargs
-    assert call_kwargs['run_timeout'] == timedelta(seconds=42)
-    assert 'timeout_secs' not in call_kwargs
-
-
 @pytest.mark.usefixtures('mock_apify_env')
 def test_run_actor_clamps_timeout_and_memory(mock_apify_client: MagicMock) -> None:
     """An oversized timeout reaches `.call()` capped, and memory is snapped to a power of 2."""
@@ -218,17 +196,6 @@ def test_run_task_clamps_timeout_and_memory(mock_apify_client: MagicMock) -> Non
     call_kwargs = mock_apify_client.task.return_value.call.call_args.kwargs
     assert call_kwargs['run_timeout'] == timedelta(seconds=MAX_TIMEOUT_SECS)
     assert call_kwargs['memory_mbytes'] == MAX_MEMORY_MBYTES
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_clamps_timeout(mock_apify_client: MagicMock) -> None:
-    """An oversized scrape timeout reaches `.call()` capped."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
-        apify_scrape_url(url='https://example.com', timeout_secs=86400)
-
-    call_kwargs = mock_apify_client.actor.return_value.call.call_args.kwargs
-    assert call_kwargs['run_timeout'] == timedelta(seconds=MAX_TIMEOUT_SECS)
 
 
 @pytest.mark.usefixtures('mock_apify_env')
@@ -806,125 +773,12 @@ def test_web_fetch_zero_timeout(mock_impit_client: MagicMock) -> None:
     _mock_post(mock_impit_client).assert_not_called()
 
 
-# --- apify_scrape_url ---
-
-
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_deprecation_warning(mock_apify_client: MagicMock) -> None:
-    """apify_scrape_url still works but warns and points to apify_web_fetch."""
-    mock_list_result = MagicMock()
-    mock_list_result.items = [MOCK_SCRAPED_ITEM]
-    mock_apify_client.dataset.return_value.list_items.return_value = mock_list_result
-
-    with (
-        patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client),
-        pytest.warns(FutureWarning, match='apify_web_fetch') as record,
-    ):
-        result = apify_scrape_url(url='https://example.com')
-
-    assert result['status'] == 'success'
-    assert record[0].filename == __file__, 'the warning should point at the caller, not at strands internals'
-
-
-def test_scrape_url_is_left_out_of_the_presets() -> None:
-    """Agents built from a preset only get apify_web_fetch; the deprecated tool is still importable."""
+def test_scrape_url_is_removed() -> None:
+    """The deprecated `apify_scrape_url` is gone; `apify_web_fetch` replaces it."""
     assert apify_web_fetch in strands_apify.APIFY_CORE_TOOLS
-    assert apify_scrape_url not in strands_apify.APIFY_CORE_TOOLS
-    assert apify_scrape_url not in strands_apify.APIFY_ALL_TOOLS
-    assert strands_apify.apify_scrape_url is apify_scrape_url
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_success(mock_apify_client: MagicMock) -> None:
-    """Scrape URL returns structured result with markdown content."""
-    mock_list_result = MagicMock()
-    mock_list_result.items = [MOCK_SCRAPED_ITEM]
-    mock_apify_client.dataset.return_value.list_items.return_value = mock_list_result
-
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
-        result = apify_scrape_url(url='https://example.com')
-
-    assert result['status'] == 'success'
-    assert 'Example Domain' in result['content'][0]['text']
-    mock_apify_client.actor.assert_called_once_with('apify/website-content-crawler')
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_none_response(mock_apify_client: MagicMock) -> None:
-    """Scrape URL returns error dict when ActorClient.call() returns None."""
-    mock_apify_client.actor.return_value.call.return_value = None
-
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
-        result = apify_scrape_url(url='https://example.com')
-
-    assert result['status'] == 'error'
-    assert 'no run data' in result['content'][0]['text']
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_no_content(mock_apify_client: MagicMock) -> None:
-    """Scrape URL returns error dict when no content is returned."""
-    mock_list_result = MagicMock()
-    mock_list_result.items = []
-    mock_apify_client.dataset.return_value.list_items.return_value = mock_list_result
-
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
-        result = apify_scrape_url(url='https://example.com')
-
-    assert result['status'] == 'error'
-    assert 'No content returned' in result['content'][0]['text']
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_crawler_failure(mock_apify_client: MagicMock) -> None:
-    """Scrape URL returns error dict when the crawler Actor fails."""
-    mock_apify_client.actor.return_value.call.return_value = MOCK_FAILED_RUN
-
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
-        result = apify_scrape_url(url='https://example.com')
-
-    assert result['status'] == 'error'
-    assert 'FAILED' in result['content'][0]['text']
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_falls_back_to_text(mock_apify_client: MagicMock) -> None:
-    """Scrape URL falls back to text field when markdown is absent."""
-    item_without_markdown = {'url': 'https://example.com', 'text': 'Plain text content'}
-    mock_list_result = MagicMock()
-    mock_list_result.items = [item_without_markdown]
-    mock_apify_client.dataset.return_value.list_items.return_value = mock_list_result
-
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
-        result = apify_scrape_url(url='https://example.com')
-
-    assert result['status'] == 'success'
-    assert result['content'][0]['text'] == 'Plain text content'
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_invalid_url_scheme() -> None:
-    """apify_scrape_url returns error for invalid URL scheme."""
-    result = apify_scrape_url(url='ftp://example.com')
-
-    assert result['status'] == 'error'
-    assert 'Invalid URL scheme' in result['content'][0]['text']
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_missing_scheme() -> None:
-    """apify_scrape_url returns error for URL without http/https scheme."""
-    result = apify_scrape_url(url='example.com')
-
-    assert result['status'] == 'error'
-    assert 'Invalid URL scheme' in result['content'][0]['text']
+    assert not hasattr(strands_apify, 'apify_scrape_url')
+    assert 'apify_scrape_url' not in strands_apify.__all__
+    assert 'apify_scrape_url' not in {t.tool_name for t in strands_apify.APIFY_ALL_TOOLS}
 
 
 # --- Parameter validation ---
@@ -1056,37 +910,6 @@ def test_run_task_and_get_dataset_negative_dataset_offset() -> None:
     assert 'dataset_items_offset' in result['content'][0]['text']
 
 
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_zero_timeout() -> None:
-    """apify_scrape_url returns error for non-positive timeout_secs."""
-    result = apify_scrape_url(url='https://example.com', timeout_secs=0)
-
-    assert result['status'] == 'error'
-    assert 'timeout_secs' in result['content'][0]['text']
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_invalid_crawler_type() -> None:
-    """apify_scrape_url returns error for unsupported crawler_type."""
-    # An agent can send any string, so the invalid value is passed on purpose.
-    result = apify_scrape_url(url='https://example.com', crawler_type='invalid')  # ty: ignore[invalid-argument-type]
-
-    assert result['status'] == 'error'
-    assert 'crawler_type' in result['content'][0]['text']
-
-
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_scrape_url_missing_domain() -> None:
-    """apify_scrape_url returns error for URL with no domain."""
-    result = apify_scrape_url(url='https://')
-
-    assert result['status'] == 'error'
-    assert 'domain' in result['content'][0]['text'].lower()
-
-
 # --- Dependency guard ---
 
 
@@ -1151,17 +974,6 @@ def test_missing_apify_client_web_fetch(mock_impit_client: MagicMock) -> None:
     _mock_post(mock_impit_client).assert_not_called()
 
 
-@ignore_scrape_deprecation
-@pytest.mark.usefixtures('mock_apify_env')
-def test_missing_apify_client_scrape_url() -> None:
-    """apify_scrape_url returns error dict when apify-client is not installed."""
-    with patch('strands_apify.utils.HAS_APIFY_CLIENT', new=False):
-        result = apify_scrape_url(url='https://example.com')
-
-    assert result['status'] == 'error'
-    assert 'apify-client' in result['content'][0]['text']
-
-
 # --- Missing token from tool entry points ---
 
 
@@ -1218,13 +1030,3 @@ def test_web_fetch_missing_token(monkeypatch: pytest.MonkeyPatch, mock_impit_cli
     assert result['status'] == 'error'
     assert 'APIFY_TOKEN' in result['content'][0]['text']
     _mock_post(mock_impit_client).assert_not_called()
-
-
-@ignore_scrape_deprecation
-def test_scrape_url_missing_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    """apify_scrape_url returns error dict when APIFY_TOKEN is missing."""
-    monkeypatch.delenv('APIFY_TOKEN', raising=False)
-    result = apify_scrape_url(url='https://example.com')
-
-    assert result['status'] == 'error'
-    assert 'APIFY_TOKEN' in result['content'][0]['text']

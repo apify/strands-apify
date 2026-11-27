@@ -7,7 +7,7 @@ import re
 import secrets
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
-from typing import TYPE_CHECKING, Any, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
 
 import impit
@@ -68,7 +68,6 @@ TRACKING_HEADER = {'x-apify-integration-platform': 'strands-agents'}
 USER_AGENT_SUFFIX = 'Origin/strands'
 ERROR_PANEL_TITLE = '[bold red]Apify Error[/bold red]'
 DEFAULT_TIMEOUT_SECS = 300
-DEFAULT_SCRAPE_TIMEOUT_SECS = 120
 DEFAULT_DATASET_ITEMS_LIMIT = 100
 
 # Ceilings for numeric values the LLM supplies. Each can be overridden with the matching STRANDS_APIFY_MAX_*
@@ -81,8 +80,6 @@ MAX_CRAWL_DEPTH = 5
 MIN_MEMORY_MBYTES = 128
 
 WEBSITE_CONTENT_CRAWLER = 'apify/website-content-crawler'
-CrawlerType = Literal['playwright:adaptive', 'playwright:firefox', 'cheerio']
-WEBSITE_CONTENT_CRAWLER_TYPES = get_args(CrawlerType)
 
 WEB_FETCH_ACTOR = 'apify/web-fetch'
 WEB_FETCH_URL = 'https://web-fetch.apify.actor/'
@@ -401,44 +398,6 @@ class ApifyToolClient:
             dataset_id=run_metadata['dataset_id'], limit=dataset_items_limit, offset=dataset_items_offset
         )
         return {**run_metadata, 'items': items}
-
-    def scrape_url(
-        self,
-        url: str,
-        timeout_secs: int = DEFAULT_SCRAPE_TIMEOUT_SECS,
-        crawler_type: 'CrawlerType' = 'cheerio',
-    ) -> str:
-        """Scrape a single URL using Website Content Crawler and return Markdown."""
-        _validate_url(url)
-        _validate_positive(timeout_secs, 'timeout_secs')
-        timeout_secs = _clamp_timeout(timeout_secs)
-        if crawler_type not in WEBSITE_CONTENT_CRAWLER_TYPES:
-            raise ValueError(
-                f"Invalid crawler_type '{crawler_type}'. Must be one of: {', '.join(WEBSITE_CONTENT_CRAWLER_TYPES)}."
-            )
-
-        run_input: dict[str, Any] = {
-            'startUrls': [{'url': url}],
-            'maxCrawlPages': 1,
-            'crawlerType': crawler_type,
-        }
-        actor_run = self.client.actor(WEBSITE_CONTENT_CRAWLER).call(
-            run_input=run_input,
-            run_timeout=timedelta(seconds=timeout_secs),
-            max_total_charge_usd=_charge_limit(),
-            logger=None,
-        )
-        if actor_run is None:
-            raise RuntimeError('Website Content Crawler returned no run data (possible wait timeout).')
-        _check_run_status(actor_run, 'Website Content Crawler')
-
-        result = self.client.dataset(actor_run.default_dataset_id).list_items(limit=1)
-        items = list(result.items)
-
-        if not items:
-            raise RuntimeError(f'No content returned for URL: {url}')
-
-        return str(items[0].get('markdown') or items[0].get('text', ''))
 
     def web_fetch(
         self,
