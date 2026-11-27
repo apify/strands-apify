@@ -29,6 +29,21 @@ from ._utils import (
 )
 
 
+def _run_actor_success(actor_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    """Return the tool result of `apify_run_actor`."""
+    return _success_result(
+        text=json.dumps(result, indent=2, default=str),
+        panel_body=(
+            f'[green]Actor run completed[/green]\n'
+            f'Actor: {actor_id}\n'
+            f'Run ID: {result["run_id"]}\n'
+            f'Status: {result["status"]}\n'
+            f'Dataset ID: {result["dataset_id"]}'
+        ),
+        panel_title='Apify: Run Actor',
+    )
+
+
 @tool
 def apify_run_actor(
     actor_id: str,
@@ -75,19 +90,19 @@ def apify_run_actor(
             memory_mbytes=memory_mbytes,
             build=build,
         )
-        return _success_result(
-            text=json.dumps(result, indent=2, default=str),
-            panel_body=(
-                f'[green]Actor run completed[/green]\n'
-                f'Actor: {actor_id}\n'
-                f'Run ID: {result["run_id"]}\n'
-                f'Status: {result["status"]}\n'
-                f'Dataset ID: {result["dataset_id"]}'
-            ),
-            panel_title='Apify: Run Actor',
-        )
+        return _run_actor_success(actor_id, result)
     except Exception as e:
         return _error_result(e, 'apify_run_actor')
+
+
+def _get_dataset_items_success(dataset_id: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the tool result of `apify_get_dataset_items`."""
+    return _success_result(
+        text=json.dumps(items, indent=2, default=str),
+        untrusted_source=f'apify:dataset/{dataset_id}',
+        panel_body=(f'[green]Dataset items retrieved[/green]\nDataset ID: {dataset_id}\nItems returned: {len(items)}'),
+        panel_title='Apify: Dataset Items',
+    )
 
 
 @tool
@@ -114,16 +129,26 @@ def apify_get_dataset_items(
         _check_dependency()
         client = ApifyToolClient()
         items = client.get_dataset_items(dataset_id=dataset_id, limit=limit, offset=offset)
-        return _success_result(
-            text=json.dumps(items, indent=2, default=str),
-            untrusted_source=f'apify:dataset/{dataset_id}',
-            panel_body=(
-                f'[green]Dataset items retrieved[/green]\nDataset ID: {dataset_id}\nItems returned: {len(items)}'
-            ),
-            panel_title='Apify: Dataset Items',
-        )
+        return _get_dataset_items_success(dataset_id, items)
     except Exception as e:
         return _error_result(e, 'apify_get_dataset_items')
+
+
+def _run_actor_and_get_dataset_success(actor_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    """Return the tool result of `apify_run_actor_and_get_dataset`."""
+    return _success_result(
+        text=json.dumps(result, indent=2, default=str),
+        untrusted_source=f'apify:{actor_id}',
+        panel_body=(
+            f'[green]Actor run completed with dataset[/green]\n'
+            f'Actor: {actor_id}\n'
+            f'Run ID: {result["run_id"]}\n'
+            f'Status: {result["status"]}\n'
+            f'Dataset ID: {result["dataset_id"]}\n'
+            f'Items returned: {len(result["items"])}'
+        ),
+        panel_title='Apify: Run Actor + Dataset',
+    )
 
 
 @tool
@@ -172,21 +197,24 @@ def apify_run_actor_and_get_dataset(  # noqa: PLR0917
             dataset_items_limit=dataset_items_limit,
             dataset_items_offset=dataset_items_offset,
         )
-        return _success_result(
-            text=json.dumps(result, indent=2, default=str),
-            untrusted_source=f'apify:{actor_id}',
-            panel_body=(
-                f'[green]Actor run completed with dataset[/green]\n'
-                f'Actor: {actor_id}\n'
-                f'Run ID: {result["run_id"]}\n'
-                f'Status: {result["status"]}\n'
-                f'Dataset ID: {result["dataset_id"]}\n'
-                f'Items returned: {len(result["items"])}'
-            ),
-            panel_title='Apify: Run Actor + Dataset',
-        )
+        return _run_actor_and_get_dataset_success(actor_id, result)
     except Exception as e:
         return _error_result(e, 'apify_run_actor_and_get_dataset')
+
+
+def _run_task_success(task_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    """Return the tool result of `apify_run_task`."""
+    return _success_result(
+        text=json.dumps(result, indent=2, default=str),
+        panel_body=(
+            f'[green]Task run completed[/green]\n'
+            f'Task: {task_id}\n'
+            f'Run ID: {result["run_id"]}\n'
+            f'Status: {result["status"]}\n'
+            f'Dataset ID: {result["dataset_id"]}'
+        ),
+        panel_title='Apify: Run Task',
+    )
 
 
 @tool
@@ -224,19 +252,26 @@ def apify_run_task(
             timeout_secs=timeout_secs,
             memory_mbytes=memory_mbytes,
         )
-        return _success_result(
-            text=json.dumps(result, indent=2, default=str),
-            panel_body=(
-                f'[green]Task run completed[/green]\n'
-                f'Task: {task_id}\n'
-                f'Run ID: {result["run_id"]}\n'
-                f'Status: {result["status"]}\n'
-                f'Dataset ID: {result["dataset_id"]}'
-            ),
-            panel_title='Apify: Run Task',
-        )
+        return _run_task_success(task_id, result)
     except Exception as e:
         return _error_result(e, 'apify_run_task')
+
+
+def _run_task_and_get_dataset_success(task_id: str, result: dict[str, Any]) -> dict[str, Any]:
+    """Return the tool result of `apify_run_task_and_get_dataset`."""
+    return _success_result(
+        text=json.dumps(result, indent=2, default=str),
+        untrusted_source=f'apify:task/{task_id}',
+        panel_body=(
+            f'[green]Task run completed with dataset[/green]\n'
+            f'Task: {task_id}\n'
+            f'Run ID: {result["run_id"]}\n'
+            f'Status: {result["status"]}\n'
+            f'Dataset ID: {result["dataset_id"]}\n'
+            f'Items returned: {len(result["items"])}'
+        ),
+        panel_title='Apify: Run Task + Dataset',
+    )
 
 
 @tool
@@ -280,21 +315,24 @@ def apify_run_task_and_get_dataset(  # noqa: PLR0917
             dataset_items_limit=dataset_items_limit,
             dataset_items_offset=dataset_items_offset,
         )
-        return _success_result(
-            text=json.dumps(result, indent=2, default=str),
-            untrusted_source=f'apify:task/{task_id}',
-            panel_body=(
-                f'[green]Task run completed with dataset[/green]\n'
-                f'Task: {task_id}\n'
-                f'Run ID: {result["run_id"]}\n'
-                f'Status: {result["status"]}\n'
-                f'Dataset ID: {result["dataset_id"]}\n'
-                f'Items returned: {len(result["items"])}'
-            ),
-            panel_title='Apify: Run Task + Dataset',
-        )
+        return _run_task_and_get_dataset_success(task_id, result)
     except Exception as e:
         return _error_result(e, 'apify_run_task_and_get_dataset')
+
+
+def _web_fetch_success(result: dict[str, Any]) -> dict[str, Any]:
+    """Return the tool result of `apify_web_fetch`."""
+    return _success_result(
+        text=json.dumps(result, indent=2, default=str),
+        untrusted_source=f'apify:{WEB_FETCH_ACTOR}',
+        panel_body=(
+            f'[green]URL fetched[/green]\n'
+            f'URL: {escape(str(result["final_url"]))}\n'
+            f'HTTP status: {result["http_status"]}\n'
+            f'Title: {escape(str(result["title"]))}'
+        ),
+        panel_title='Apify: Web Fetch',
+    )
 
 
 @tool
@@ -333,17 +371,7 @@ def apify_web_fetch(
         _check_dependency()
         client = ApifyToolClient()
         result = client.web_fetch(url=url, formats=formats, headers=headers, wait_ms=wait_ms, timeout_secs=timeout_secs)
-        return _success_result(
-            text=json.dumps(result, indent=2, default=str),
-            untrusted_source=f'apify:{WEB_FETCH_ACTOR}',
-            panel_body=(
-                f'[green]URL fetched[/green]\n'
-                f'URL: {escape(str(result["final_url"]))}\n'
-                f'HTTP status: {result["http_status"]}\n'
-                f'Title: {escape(str(result["title"]))}'
-            ),
-            panel_title='Apify: Web Fetch',
-        )
+        return _web_fetch_success(result)
     except Exception as e:
         return _error_result(e, 'apify_web_fetch')
 

@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import secrets
+from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any, Literal
@@ -451,6 +452,17 @@ def _web_fetch_result(response: impit.Response, request_body: dict[str, Any]) ->
     }
 
 
+@dataclass(frozen=True)
+class _ActorJob:
+    """A run of a wrapped Store Actor, built from the tool arguments and run by the sync or the async tool."""
+
+    actor_name: str
+    actor_id: str
+    run_input: dict[str, Any]
+    timeout_secs: int
+    results_limit: int
+
+
 class ApifyToolClient:
     """Helper class encapsulating Apify API interactions via apify-client."""
 
@@ -553,3 +565,13 @@ class ApifyToolClient:
         run_metadata = self.run_task(task_id, task_input, timeout_secs, memory_mbytes)
         items = self.get_dataset_items(run_metadata['dataset_id'], dataset_items_limit, dataset_items_offset)
         return {**run_metadata, 'items': items}
+
+
+def _run_actor_job(client: ApifyToolClient, job: _ActorJob) -> dict[str, Any]:
+    """Run a wrapped Actor and fetch up to `job.results_limit` items of its dataset."""
+    return client.run_actor_and_get_dataset(
+        actor_id=job.actor_id,
+        run_input=job.run_input,
+        timeout_secs=job.timeout_secs,
+        dataset_items_limit=job.results_limit,
+    )
