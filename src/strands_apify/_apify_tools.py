@@ -30,6 +30,8 @@ from ._utils import (
 )
 
 _ModuleTool = DecoratedFunctionTool[..., dict[str, Any]]
+# A tool of an `ApifyTools` or `ApifyToolsAsync` instance. Callable directly, like the module-level tools.
+_BoundTool = DecoratedFunctionTool[..., Any]
 
 _PRESETS: dict[str, Sequence[_ModuleTool]] = {
     'core': APIFY_CORE_TOOLS,
@@ -61,13 +63,13 @@ def _select_tools(tools: str | Sequence[str]) -> list[_ModuleTool]:
 class _ApifyToolsBase(ToolProvider):
     """What `ApifyTools` and `ApifyToolsAsync` share: the tool list and the agents that use it."""
 
-    def __init__(self, tools: list[AgentTool]) -> None:
+    def __init__(self, tools: list[_BoundTool]) -> None:
         self._tools = tools
         self._consumers: set[Any] = set()
         self._closed = False
 
     @property
-    def tools(self) -> list[AgentTool]:
+    def tools(self) -> list[_BoundTool]:
         """The selected tools, bound to this instance's client and settings."""
         return list(self._tools)
 
@@ -123,7 +125,7 @@ class ApifyTools(_ApifyToolsBase):
         self._context = _ToolContext(client=self._client, mark_output_untrusted=mark_output_untrusted)
         super().__init__([self._with_context(module_tool) for module_tool in selected])
 
-    def _with_context(self, module_tool: _ModuleTool) -> AgentTool:
+    def _with_context(self, module_tool: _ModuleTool) -> _BoundTool:
         """Return a copy of a module-level tool that runs with this instance's client and settings."""
         func = inspect.unwrap(module_tool)
 
@@ -190,7 +192,7 @@ class ApifyToolsAsync(_ApifyToolsBase):
         self._close_task: asyncio.Task[None] | None = None
         super().__init__([self._async_twin(module_tool) for module_tool in selected])
 
-    def _async_twin(self, module_tool: _ModuleTool) -> AgentTool:
+    def _async_twin(self, module_tool: _ModuleTool) -> _BoundTool:
         """Return the async twin of a module-level tool, running with this instance's client and settings."""
         func = inspect.unwrap(module_tool)
         name = func.__name__
