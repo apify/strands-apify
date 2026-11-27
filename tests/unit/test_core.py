@@ -100,12 +100,13 @@ def test_client_missing_token(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures('mock_apify_env')
 def test_client_uses_env_token() -> None:
-    """ApifyToolClient passes the env token to ApifyClient."""
+    """ApifyToolClient passes the env token, the tracking header and the `Origin/strands` user agent marker."""
     with patch('strands_apify.utils.ApifyClient') as mock_client:
         ApifyToolClient()
         mock_client.assert_called_once_with(
             'apify_api_test-token-12345',
             headers={'x-apify-integration-platform': 'strands-agents'},
+            user_agent_suffix='Origin/strands',
         )
 
 

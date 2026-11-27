@@ -164,8 +164,8 @@ plain payload.
   Some Actors require a higher limit (`apify/e-commerce-scraping-tool` needs at least
   $1.00); runs below an Actor's minimum fail with "Maximum cost per run is less than the
   allowed minimum".
-- The package sends `x-apify-integration-platform: strands-agents` on every API
-  request for attribution.
+- The package sends `x-apify-integration-platform: strands-agents` and adds
+  `Origin/strands` to the `User-Agent` on every API request for attribution.
 
 ## Links
 

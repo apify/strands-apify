@@ -25,8 +25,8 @@ classifiers = [
     "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
-    "strands-agents>=1.0.0",
-    "apify-client>=3.3.0,<4.0.0",
+    "strands-agents>=1.0.0,<2.0.0",
+    "apify-client>=3.4.0,<4.0.0",
     "impit>=0.14.0,<1.0.0",
     "rich>=13.0.0",
 ]

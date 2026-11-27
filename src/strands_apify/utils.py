@@ -65,6 +65,7 @@ except ImportError:
     HAS_APIFY_CLIENT = False
 
 TRACKING_HEADER = {'x-apify-integration-platform': 'strands-agents'}
+USER_AGENT_SUFFIX = 'Origin/strands'
 ERROR_PANEL_TITLE = '[bold red]Apify Error[/bold red]'
 DEFAULT_TIMEOUT_SECS = 300
 DEFAULT_SCRAPE_TIMEOUT_SECS = 120
@@ -318,7 +319,7 @@ class ApifyToolClient:
                 '&for=Strands%20Agents&utm_source=strands-agents&utm_medium=integrations'
                 ' (it is shown only once).'
             )
-        self.client: ApifyClient = ApifyClient(token, headers=TRACKING_HEADER)
+        self.client: ApifyClient = ApifyClient(token, headers=TRACKING_HEADER, user_agent_suffix=USER_AGENT_SUFFIX)
 
     def run_actor(
         self,

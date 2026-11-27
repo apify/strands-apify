@@ -27,8 +27,9 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tasks, PR conventions and rel
 - A tool that returns third-party content passes `untrusted_source` to `_success_result`: `apify:<actor id>`,
   `apify:task/<id>` or `apify:dataset/<id>`. The text is then wrapped in untrusted content markers with a random id
   per call, unless `STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED=0`.
-- API access goes through `ApifyToolClient`. It reads `APIFY_TOKEN` and sends the
-  `x-apify-integration-platform: strands-agents` tracking header. Keep both.
+- API access goes through `ApifyToolClient`. It reads `APIFY_TOKEN`, sends the
+  `x-apify-integration-platform: strands-agents` tracking header and adds `Origin/strands` to the `User-Agent` through
+  apify-client's `user_agent_suffix`. Keep all three.
 - Apify Console links to the API token page (`console.apify.com/settings/integrations`) carry
   `?utm_source=strands-agents&utm_medium=integrations`. Other links, including sign-up, stay without UTM.
 
