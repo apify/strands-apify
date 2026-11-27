@@ -21,11 +21,11 @@ from ._utils import (
     DEFAULT_TIMEOUT_SECS,
     DEFAULT_WEB_FETCH_TIMEOUT_SECS,
     WEB_FETCH_ACTOR,
-    ApifyToolClient,
     WebFetchFormat,
     _check_dependency,
     _error_result,
     _success_result,
+    _tool_client,
 )
 
 
@@ -82,7 +82,7 @@ def apify_run_actor(
     """
     try:
         _check_dependency()
-        client = ApifyToolClient()
+        client = _tool_client()
         result = client.run_actor(
             actor_id=actor_id,
             run_input=run_input,
@@ -127,7 +127,7 @@ def apify_get_dataset_items(
     """
     try:
         _check_dependency()
-        client = ApifyToolClient()
+        client = _tool_client()
         items = client.get_dataset_items(dataset_id=dataset_id, limit=limit, offset=offset)
         return _get_dataset_items_success(dataset_id, items)
     except Exception as e:
@@ -187,7 +187,7 @@ def apify_run_actor_and_get_dataset(  # noqa: PLR0917
     """
     try:
         _check_dependency()
-        client = ApifyToolClient()
+        client = _tool_client()
         result = client.run_actor_and_get_dataset(
             actor_id=actor_id,
             run_input=run_input,
@@ -245,7 +245,7 @@ def apify_run_task(
     """
     try:
         _check_dependency()
-        client = ApifyToolClient()
+        client = _tool_client()
         result = client.run_task(
             task_id=task_id,
             task_input=task_input,
@@ -306,7 +306,7 @@ def apify_run_task_and_get_dataset(  # noqa: PLR0917
     """
     try:
         _check_dependency()
-        client = ApifyToolClient()
+        client = _tool_client()
         result = client.run_task_and_get_dataset(
             task_id=task_id,
             task_input=task_input,
@@ -369,7 +369,7 @@ def apify_web_fetch(
     """
     try:
         _check_dependency()
-        client = ApifyToolClient()
+        client = _tool_client()
         result = client.web_fetch(url=url, formats=formats, headers=headers, wait_ms=wait_ms, timeout_secs=timeout_secs)
         return _web_fetch_success(result)
     except Exception as e:

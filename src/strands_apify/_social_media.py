@@ -20,13 +20,13 @@ from strands import tool
 from ._utils import (
     DEFAULT_DATASET_ITEMS_LIMIT,
     DEFAULT_TIMEOUT_SECS,
-    ApifyToolClient,
     _ActorJob,
     _check_dependency,
     _clamp_items,
     _error_result,
     _run_actor_job,
     _success_result,
+    _tool_client,
     _validate_url,
     _validate_urls,
 )
@@ -174,7 +174,7 @@ def apify_instagram_scraper(  # noqa: PLR0917
         job = _instagram_scraper_job(
             search_query, urls, results_type, results_limit, search_type, search_limit, timeout_secs
         )
-        return _social_media_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_instagram_scraper')
 
@@ -222,7 +222,7 @@ def apify_linkedin_profile_posts(
     try:
         _check_dependency()
         job = _linkedin_profile_posts_job(profile_url, results_limit, timeout_secs)
-        return _social_media_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_linkedin_profile_posts')
 
@@ -298,7 +298,7 @@ def apify_linkedin_profile_search(  # noqa: PLR0917
         job = _linkedin_profile_search_job(
             search_query, results_limit, locations, current_job_titles, profile_scraper_mode, timeout_secs
         )
-        return _social_media_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_linkedin_profile_search')
 
@@ -348,7 +348,7 @@ def apify_linkedin_profile_detail(
     try:
         _check_dependency()
         job = _linkedin_profile_detail_job(profile_url, include_email, timeout_secs)
-        return _social_media_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_linkedin_profile_detail')
 
@@ -431,7 +431,7 @@ def apify_twitter_scraper(  # noqa: PLR0917
         job = _twitter_scraper_job(
             search_query, urls, twitter_handles, results_limit, sort, tweet_language, timeout_secs
         )
-        return _social_media_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_twitter_scraper')
 
@@ -504,7 +504,7 @@ def apify_tiktok_scraper(  # noqa: PLR0917
     try:
         _check_dependency()
         job = _tiktok_scraper_job(search_query, hashtags, profiles, urls, results_limit, timeout_secs)
-        return _social_media_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_tiktok_scraper')
 
@@ -559,7 +559,7 @@ def apify_facebook_posts_scraper(
     try:
         _check_dependency()
         job = _facebook_posts_scraper_job(page_url, results_limit, only_posts_newer_than, timeout_secs)
-        return _social_media_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_facebook_posts_scraper')
 

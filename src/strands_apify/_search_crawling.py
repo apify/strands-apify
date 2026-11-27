@@ -17,7 +17,6 @@ from strands import tool
 from ._utils import (
     DEFAULT_TIMEOUT_SECS,
     WEBSITE_CONTENT_CRAWLER,
-    ApifyToolClient,
     _ActorJob,
     _check_dependency,
     _clamp_depth,
@@ -25,6 +24,7 @@ from ._utils import (
     _error_result,
     _run_actor_job,
     _success_result,
+    _tool_client,
     _validate_non_negative,
     _validate_url,
     _validate_urls,
@@ -109,7 +109,7 @@ def apify_google_search_scraper(
     try:
         _check_dependency()
         job = _google_search_scraper_job(search_query, results_limit, country_code, language_code, timeout_secs)
-        return _search_crawl_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_google_search_scraper')
 
@@ -172,7 +172,7 @@ def apify_google_places_scraper(  # noqa: PLR0917
         job = _google_places_scraper_job(
             search_query, results_limit, language, include_reviews, max_reviews, timeout_secs
         )
-        return _search_crawl_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_google_places_scraper')
 
@@ -229,7 +229,7 @@ def apify_youtube_scraper(
     try:
         _check_dependency()
         job = _youtube_scraper_job(search_query, urls, results_limit, timeout_secs)
-        return _search_crawl_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_youtube_scraper')
 
@@ -285,7 +285,7 @@ def apify_website_content_crawler(
     try:
         _check_dependency()
         job = _website_content_crawler_job(start_url, max_pages, max_depth, timeout_secs)
-        return _search_crawl_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_website_content_crawler')
 
@@ -342,7 +342,7 @@ def apify_ecommerce_scraper(
     try:
         _check_dependency()
         job = _ecommerce_scraper_job(url, url_type, results_limit, timeout_secs)
-        return _search_crawl_success(job, _run_actor_job(ApifyToolClient(), job))
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_ecommerce_scraper')
 

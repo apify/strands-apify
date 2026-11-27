@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import secrets
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
@@ -133,7 +134,13 @@ def _error_result(e: Exception, tool_name: str) -> dict[str, Any]:
 
 
 def _marking_enabled() -> bool:
-    """Return False only when `STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED` turns the untrusted content markers off."""
+    """Return whether to mark third-party content, from the `ApifyTools` setting or else the environment.
+
+    Only `STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED` set to an off value turns the markers off.
+    """
+    context = _tool_context.get()
+    if context is not None and context.mark_output_untrusted is not None:
+        return context.mark_output_untrusted
     return os.getenv('STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED', '').lower() not in _OFF_ENV_VALUES
 
 
@@ -210,13 +217,19 @@ def _charge_limit() -> Decimal | None:
     raw = os.getenv('STRANDS_APIFY_MAX_TOTAL_CHARGE_USD', '')
     if not raw:
         return None
+    return _parse_charge_limit(raw, 'STRANDS_APIFY_MAX_TOTAL_CHARGE_USD')
+
+
+def _parse_charge_limit(value: Decimal | float | str, name: str) -> Decimal:
+    """Parse a charge limit in USD, raising when it isn't a positive finite number."""
     try:
-        value = Decimal(raw)
+        # Through `str`, so a float such as 0.1 becomes Decimal('0.1') and not its binary approximation.
+        limit = Decimal(str(value))
     except InvalidOperation:
-        value = Decimal(0)
-    if not value.is_finite() or value <= 0:
-        raise ValueError(f'STRANDS_APIFY_MAX_TOTAL_CHARGE_USD must be a positive number of USD, got {raw!r}.')
-    return value
+        limit = Decimal(0)
+    if not limit.is_finite() or limit <= 0:
+        raise ValueError(f'{name} must be a positive number of USD, got {value!r}.')
+    return limit
 
 
 # The clamps only cap the upper end. Zero and negative values pass through, so the validators reject them.
@@ -313,6 +326,8 @@ def _actor_call_kwargs(
     timeout_secs: int,
     memory_mbytes: int | None,
     build: str | None,
+    *,
+    max_total_charge_usd: Decimal | None = None,
 ) -> dict[str, Any]:
     """Validate and clamp the arguments of an Actor run and return the keyword arguments for `.call()`."""
     _validate_identifier(actor_id, 'actor_id')
@@ -325,7 +340,7 @@ def _actor_call_kwargs(
     call_kwargs: dict[str, Any] = {
         'run_input': run_input if run_input is not None else {},
         'run_timeout': timedelta(seconds=timeout_secs),
-        'max_total_charge_usd': _charge_limit(),
+        'max_total_charge_usd': max_total_charge_usd if max_total_charge_usd is not None else _charge_limit(),
         'logger': None,
     }
     if memory_mbytes is not None:
@@ -340,6 +355,8 @@ def _task_call_kwargs(
     task_input: dict[str, Any] | None,
     timeout_secs: int,
     memory_mbytes: int | None,
+    *,
+    max_total_charge_usd: Decimal | None = None,
 ) -> dict[str, Any]:
     """Validate and clamp the arguments of a task run and return the keyword arguments for `.call()`."""
     _validate_identifier(task_id, 'task_id')
@@ -351,7 +368,7 @@ def _task_call_kwargs(
 
     call_kwargs: dict[str, Any] = {
         'run_timeout': timedelta(seconds=timeout_secs),
-        'max_total_charge_usd': _charge_limit(),
+        'max_total_charge_usd': max_total_charge_usd if max_total_charge_usd is not None else _charge_limit(),
     }
     if task_input is not None:
         call_kwargs['task_input'] = task_input
@@ -464,10 +481,19 @@ class _ActorJob:
 
 
 class ApifyToolClient:
-    """Helper class encapsulating Apify API interactions via apify-client."""
+    """Helper class encapsulating Apify API interactions via apify-client.
 
-    def __init__(self) -> None:
-        token = os.getenv('APIFY_TOKEN', '')
+    Args:
+        token: Apify API token. Defaults to the `APIFY_TOKEN` environment variable.
+        max_total_charge_usd: Maximum cost in USD of each Actor or task run. Defaults to the
+            `STRANDS_APIFY_MAX_TOTAL_CHARGE_USD` environment variable, read on each run.
+    """
+
+    def __init__(self, token: str | None = None, *, max_total_charge_usd: Decimal | float | str | None = None) -> None:
+        self._max_total_charge_usd = (
+            None if max_total_charge_usd is None else _parse_charge_limit(max_total_charge_usd, 'max_total_charge_usd')
+        )
+        token = token or os.getenv('APIFY_TOKEN', '')
         if not token:
             raise ValueError(
                 'APIFY_TOKEN environment variable is not set. '
@@ -487,7 +513,9 @@ class ApifyToolClient:
         build: str | None = None,
     ) -> dict[str, Any]:
         """Run an Apify Actor synchronously and return run metadata."""
-        call_kwargs = _actor_call_kwargs(actor_id, run_input, timeout_secs, memory_mbytes, build)
+        call_kwargs = _actor_call_kwargs(
+            actor_id, run_input, timeout_secs, memory_mbytes, build, max_total_charge_usd=self._max_total_charge_usd
+        )
         actor_run = self.client.actor(actor_id).call(**call_kwargs)
         return _run_metadata(actor_run, f'Actor {actor_id}')
 
@@ -547,7 +575,9 @@ class ApifyToolClient:
         memory_mbytes: int | None = None,
     ) -> dict[str, Any]:
         """Run an Apify task synchronously and return run metadata."""
-        call_kwargs = _task_call_kwargs(task_id, task_input, timeout_secs, memory_mbytes)
+        call_kwargs = _task_call_kwargs(
+            task_id, task_input, timeout_secs, memory_mbytes, max_total_charge_usd=self._max_total_charge_usd
+        )
         task_run = self.client.task(task_id).call(**call_kwargs)
         return _run_metadata(task_run, f'Task {task_id}')
 
@@ -575,3 +605,21 @@ def _run_actor_job(client: ApifyToolClient, job: _ActorJob) -> dict[str, Any]:
         timeout_secs=job.timeout_secs,
         dataset_items_limit=job.results_limit,
     )
+
+
+@dataclass(frozen=True)
+class _ToolContext:
+    """The client and settings of the `ApifyTools` instance whose tool is running."""
+
+    client: ApifyToolClient
+    mark_output_untrusted: bool | None
+
+
+# Set by `ApifyTools` around each of its tool calls. Unset, the tools work from the environment as before.
+_tool_context: ContextVar[_ToolContext | None] = ContextVar('strands_apify_tool_context', default=None)
+
+
+def _tool_client() -> ApifyToolClient:
+    """Return the shared client of the running `ApifyTools` instance, or a new client from the environment."""
+    context = _tool_context.get()
+    return context.client if context is not None else ApifyToolClient()

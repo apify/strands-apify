@@ -32,6 +32,10 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tasks, PR conventions and rel
 - API access goes through `ApifyToolClient`. It reads `APIFY_TOKEN`, sends the
   `x-apify-integration-platform: strands-agents` tracking header and adds `Origin/strands` to the `User-Agent` through
   apify-client's `user_agent_suffix`. Keep all three.
+- Tools get their client from `_tool_client()`, never `ApifyToolClient()` directly. `ApifyTools` (`_apify_tools.py`)
+  wraps the module-level tools and sets `_tool_context` around each call, so its tools use its token, its one shared
+  client and its settings. Without that context the tools build a client from the environment on every call.
+- `ApifyTools` constructor arguments override the matching environment variables; unset, the variables apply.
 - Apify Console links to the API token page (`console.apify.com/settings/integrations`) carry
   `?utm_source=strands-agents&utm_medium=integrations`. Other links, including sign-up, stay without UTM.
 

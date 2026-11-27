@@ -1,5 +1,6 @@
 """Apify web scraping, social media, search and crawling tools for Strands Agents SDK."""
 
+from ._apify_tools import ApifyTools
 from ._core import (
     APIFY_CORE_TOOLS,
     apify_get_dataset_items,
@@ -37,6 +38,7 @@ __all__ = [
     'APIFY_SEARCH_TOOLS',
     'APIFY_SOCIAL_TOOLS',
     'ApifyToolClient',
+    'ApifyTools',
     'apify_ecommerce_scraper',
     'apify_facebook_posts_scraper',
     'apify_get_dataset_items',
