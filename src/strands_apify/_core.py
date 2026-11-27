@@ -22,6 +22,8 @@ from ._utils import (
     DEFAULT_WEB_FETCH_TIMEOUT_SECS,
     WEB_FETCH_ACTOR,
     WebFetchFormat,
+    _ApifyToolClientAsync,
+    _AsyncToolImpl,
     _check_dependency,
     _error_result,
     _success_result,
@@ -384,3 +386,40 @@ APIFY_CORE_TOOLS = [
     apify_run_task_and_get_dataset,
     apify_web_fetch,
 ]
+
+
+# The async bodies of the tools, for `ApifyToolsAsync`. The client methods take the tools' own parameters.
+async def _run_actor_async(client: _ApifyToolClientAsync, arguments: dict[str, Any]) -> dict[str, Any]:
+    return _run_actor_success(arguments['actor_id'], await client.run_actor(**arguments))
+
+
+async def _get_dataset_items_async(client: _ApifyToolClientAsync, arguments: dict[str, Any]) -> dict[str, Any]:
+    return _get_dataset_items_success(arguments['dataset_id'], await client.get_dataset_items(**arguments))
+
+
+async def _run_actor_and_get_dataset_async(client: _ApifyToolClientAsync, arguments: dict[str, Any]) -> dict[str, Any]:
+    return _run_actor_and_get_dataset_success(
+        arguments['actor_id'], await client.run_actor_and_get_dataset(**arguments)
+    )
+
+
+async def _run_task_async(client: _ApifyToolClientAsync, arguments: dict[str, Any]) -> dict[str, Any]:
+    return _run_task_success(arguments['task_id'], await client.run_task(**arguments))
+
+
+async def _run_task_and_get_dataset_async(client: _ApifyToolClientAsync, arguments: dict[str, Any]) -> dict[str, Any]:
+    return _run_task_and_get_dataset_success(arguments['task_id'], await client.run_task_and_get_dataset(**arguments))
+
+
+async def _web_fetch_async(client: _ApifyToolClientAsync, arguments: dict[str, Any]) -> dict[str, Any]:
+    return _web_fetch_success(await client.web_fetch(**arguments))
+
+
+_ASYNC_TOOL_IMPLS: dict[str, _AsyncToolImpl] = {
+    'apify_run_actor': _run_actor_async,
+    'apify_get_dataset_items': _get_dataset_items_async,
+    'apify_run_actor_and_get_dataset': _run_actor_and_get_dataset_async,
+    'apify_run_task': _run_task_async,
+    'apify_run_task_and_get_dataset': _run_task_and_get_dataset_async,
+    'apify_web_fetch': _web_fetch_async,
+}

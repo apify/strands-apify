@@ -18,6 +18,8 @@ from ._utils import (
     DEFAULT_TIMEOUT_SECS,
     WEBSITE_CONTENT_CRAWLER,
     _ActorJob,
+    _async_actor_job_tool,
+    _AsyncToolImpl,
     _check_dependency,
     _clamp_depth,
     _clamp_items,
@@ -354,3 +356,12 @@ APIFY_SEARCH_TOOLS = [
     apify_website_content_crawler,
     apify_ecommerce_scraper,
 ]
+
+# The async bodies of the tools, for `ApifyToolsAsync`.
+_ASYNC_TOOL_IMPLS: dict[str, _AsyncToolImpl] = {
+    'apify_google_search_scraper': _async_actor_job_tool(_google_search_scraper_job, _search_crawl_success),
+    'apify_google_places_scraper': _async_actor_job_tool(_google_places_scraper_job, _search_crawl_success),
+    'apify_youtube_scraper': _async_actor_job_tool(_youtube_scraper_job, _search_crawl_success),
+    'apify_website_content_crawler': _async_actor_job_tool(_website_content_crawler_job, _search_crawl_success),
+    'apify_ecommerce_scraper': _async_actor_job_tool(_ecommerce_scraper_job, _search_crawl_success),
+}

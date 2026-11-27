@@ -21,6 +21,8 @@ from ._utils import (
     DEFAULT_DATASET_ITEMS_LIMIT,
     DEFAULT_TIMEOUT_SECS,
     _ActorJob,
+    _async_actor_job_tool,
+    _AsyncToolImpl,
     _check_dependency,
     _clamp_items,
     _error_result,
@@ -573,3 +575,14 @@ APIFY_SOCIAL_TOOLS = [
     apify_tiktok_scraper,
     apify_facebook_posts_scraper,
 ]
+
+# The async bodies of the tools, for `ApifyToolsAsync`.
+_ASYNC_TOOL_IMPLS: dict[str, _AsyncToolImpl] = {
+    'apify_instagram_scraper': _async_actor_job_tool(_instagram_scraper_job, _social_media_success),
+    'apify_linkedin_profile_posts': _async_actor_job_tool(_linkedin_profile_posts_job, _social_media_success),
+    'apify_linkedin_profile_search': _async_actor_job_tool(_linkedin_profile_search_job, _social_media_success),
+    'apify_linkedin_profile_detail': _async_actor_job_tool(_linkedin_profile_detail_job, _social_media_success),
+    'apify_twitter_scraper': _async_actor_job_tool(_twitter_scraper_job, _social_media_success),
+    'apify_tiktok_scraper': _async_actor_job_tool(_tiktok_scraper_job, _social_media_success),
+    'apify_facebook_posts_scraper': _async_actor_job_tool(_facebook_posts_scraper_job, _social_media_success),
+}

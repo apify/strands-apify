@@ -36,6 +36,11 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tasks, PR conventions and rel
   wraps the module-level tools and sets `_tool_context` around each call, so its tools use its token, its one shared
   client and its settings. Without that context the tools build a client from the environment on every call.
 - `ApifyTools` constructor arguments override the matching environment variables; unset, the variables apply.
+- `ApifyToolsAsync` has the same tools as `async` functions on `_ApifyToolClientAsync`. Each module maps its tools to
+  their async bodies in `_ASYNC_TOOL_IMPLS`, so a new tool needs an entry there too. A wrapped-Actor tool gets it from
+  its `_<tool>_job` builder and renderer via `_async_actor_job_tool`. Keep validation, call arguments and result
+  parsing in the shared functions, so the sync and async tools differ only in the I/O;
+  `tests/unit/test_apify_tools_async.py` checks that both call the platform the same way and return the same result.
 - Apify Console links to the API token page (`console.apify.com/settings/integrations`) carry
   `?utm_source=strands-agents&utm_medium=integrations`. Other links, including sign-up, stay without UTM.
 

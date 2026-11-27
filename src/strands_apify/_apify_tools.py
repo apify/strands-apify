@@ -1,7 +1,9 @@
-"""`ApifyTools`: the Apify tools with an explicit token, one shared client and per-instance settings."""
+"""`ApifyTools` and `ApifyToolsAsync`: the Apify tools with an explicit token, one shared client and own settings."""
 
+import asyncio
 import functools
 import inspect
+from abc import abstractmethod
 from collections.abc import Sequence
 from decimal import Decimal
 from types import TracebackType
@@ -12,10 +14,20 @@ from strands.tools import ToolProvider
 from strands.tools.decorator import DecoratedFunctionTool
 from strands.types.tools import AgentTool
 
+from ._core import _ASYNC_TOOL_IMPLS as _CORE_ASYNC_TOOL_IMPLS
 from ._core import APIFY_CORE_TOOLS
+from ._search_crawling import _ASYNC_TOOL_IMPLS as _SEARCH_ASYNC_TOOL_IMPLS
 from ._search_crawling import APIFY_SEARCH_TOOLS
+from ._social_media import _ASYNC_TOOL_IMPLS as _SOCIAL_ASYNC_TOOL_IMPLS
 from ._social_media import APIFY_SOCIAL_TOOLS
-from ._utils import ApifyToolClient, _tool_context, _ToolContext
+from ._utils import (
+    ApifyToolClient,
+    _ApifyToolClientAsync,
+    _check_dependency,
+    _error_result,
+    _tool_context,
+    _ToolContext,
+)
 
 _ModuleTool = DecoratedFunctionTool[..., dict[str, Any]]
 
@@ -25,6 +37,8 @@ _PRESETS: dict[str, Sequence[_ModuleTool]] = {
     'social': APIFY_SOCIAL_TOOLS,
     'all': [*APIFY_CORE_TOOLS, *APIFY_SOCIAL_TOOLS, *APIFY_SEARCH_TOOLS],
 }
+
+_ASYNC_TOOL_IMPLS = {**_CORE_ASYNC_TOOL_IMPLS, **_SOCIAL_ASYNC_TOOL_IMPLS, **_SEARCH_ASYNC_TOOL_IMPLS}
 
 
 def _select_tools(tools: str | Sequence[str]) -> list[_ModuleTool]:
@@ -44,7 +58,39 @@ def _select_tools(tools: str | Sequence[str]) -> list[_ModuleTool]:
     return [by_name[name] for name in tools]
 
 
-class ApifyTools(ToolProvider):
+class _ApifyToolsBase(ToolProvider):
+    """What `ApifyTools` and `ApifyToolsAsync` share: the tool list and the agents that use it."""
+
+    def __init__(self, tools: list[AgentTool]) -> None:
+        self._tools = tools
+        self._consumers: set[Any] = set()
+        self._closed = False
+
+    @property
+    def tools(self) -> list[AgentTool]:
+        """The selected tools, bound to this instance's client and settings."""
+        return list(self._tools)
+
+    async def load_tools(self, **kwargs: Any) -> Sequence[AgentTool]:  # noqa: ARG002
+        """Return the selected tools. Called by the agent when it registers this provider."""
+        return self.tools
+
+    def add_consumer(self, consumer_id: Any, **kwargs: Any) -> None:  # noqa: ARG002
+        """Register an agent that uses the tools."""
+        self._consumers.add(consumer_id)
+
+    def remove_consumer(self, consumer_id: Any, **kwargs: Any) -> None:  # noqa: ARG002
+        """Unregister an agent, and close the shared client when no agent uses the tools any more."""
+        self._consumers.discard(consumer_id)
+        if not self._consumers:
+            self.close()
+
+    @abstractmethod
+    def close(self) -> None:
+        """Close the shared client. Calling it again does nothing."""
+
+
+class ApifyTools(_ApifyToolsBase):
     """The Apify tools for a Strands agent, with an explicit token, one shared client and their own settings.
 
     Pass the instance to `Agent(tools=[...])`. The tools have the same names, parameters and descriptions as the
@@ -73,16 +119,9 @@ class ApifyTools(ToolProvider):
         mark_output_untrusted: bool | None = None,
     ) -> None:
         selected = _select_tools(tools)
-        client = ApifyToolClient(apify_token, max_total_charge_usd=max_total_charge_usd)
-        self._context = _ToolContext(client=client, mark_output_untrusted=mark_output_untrusted)
-        self._tools = [self._with_context(module_tool) for module_tool in selected]
-        self._consumers: set[Any] = set()
-        self._closed = False
-
-    @property
-    def tools(self) -> list[AgentTool]:
-        """The selected tools, bound to this instance's client and settings."""
-        return list(self._tools)
+        self._client = ApifyToolClient(apify_token, max_total_charge_usd=max_total_charge_usd)
+        self._context = _ToolContext(client=self._client, mark_output_untrusted=mark_output_untrusted)
+        super().__init__([self._with_context(module_tool) for module_tool in selected])
 
     def _with_context(self, module_tool: _ModuleTool) -> AgentTool:
         """Return a copy of a module-level tool that runs with this instance's client and settings."""
@@ -99,25 +138,11 @@ class ApifyTools(ToolProvider):
 
         return tool(run_with_context)
 
-    async def load_tools(self, **kwargs: Any) -> Sequence[AgentTool]:  # noqa: ARG002
-        """Return the selected tools. Called by the agent when it registers this provider."""
-        return self.tools
-
-    def add_consumer(self, consumer_id: Any, **kwargs: Any) -> None:  # noqa: ARG002
-        """Register an agent that uses the tools."""
-        self._consumers.add(consumer_id)
-
-    def remove_consumer(self, consumer_id: Any, **kwargs: Any) -> None:  # noqa: ARG002
-        """Unregister an agent, and close the shared client when no agent uses the tools any more."""
-        self._consumers.discard(consumer_id)
-        if not self._consumers:
-            self.close()
-
     def close(self) -> None:
         """Close the shared client. Calling it again does nothing."""
         if not self._closed:
             self._closed = True
-            self._context.client.client.http_client.close()
+            self._client.client.http_client.close()
 
     def __enter__(self) -> Self:
         return self
@@ -129,3 +154,90 @@ class ApifyTools(ToolProvider):
         traceback: TracebackType | None,
     ) -> None:
         self.close()
+
+
+class ApifyToolsAsync(_ApifyToolsBase):
+    """`ApifyTools` with `async` tools on `ApifyClientAsync`, so a long Actor run doesn't hold a worker thread.
+
+    The tools have the same names, parameters, descriptions and results as in `ApifyTools`. Calling one directly
+    returns a coroutine. The agent closes the shared client on `agent.cleanup()`; outside an agent, use the instance
+    as an async context manager or call `aclose()`.
+
+    Args:
+        apify_token: Apify API token. Defaults to the `APIFY_TOKEN` environment variable.
+        tools: A preset (`'core'`, `'search'`, `'social'` or `'all'`) or a list of tool names. Defaults to `'core'`.
+        max_total_charge_usd: Maximum cost in USD of each Actor or task run. Defaults to the
+            `STRANDS_APIFY_MAX_TOTAL_CHARGE_USD` environment variable.
+        mark_output_untrusted: Whether to wrap third-party content in untrusted content markers. Defaults to the
+            `STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED` environment variable, which leaves them on unless set to `0`.
+
+    Raises:
+        ValueError: When there is no token, `tools` names an unknown preset or tool, or `max_total_charge_usd` is
+            not a positive number.
+    """
+
+    def __init__(
+        self,
+        apify_token: str | None = None,
+        *,
+        tools: str | Sequence[str] = 'core',
+        max_total_charge_usd: Decimal | float | str | None = None,
+        mark_output_untrusted: bool | None = None,
+    ) -> None:
+        selected = _select_tools(tools)
+        self._client = _ApifyToolClientAsync(apify_token, max_total_charge_usd=max_total_charge_usd)
+        self._context = _ToolContext(client=self._client, mark_output_untrusted=mark_output_untrusted)
+        self._close_task: asyncio.Task[None] | None = None
+        super().__init__([self._async_twin(module_tool) for module_tool in selected])
+
+    def _async_twin(self, module_tool: _ModuleTool) -> AgentTool:
+        """Return the async twin of a module-level tool, running with this instance's client and settings."""
+        func = inspect.unwrap(module_tool)
+        name = func.__name__
+        impl = _ASYNC_TOOL_IMPLS[name]
+        signature = inspect.signature(func)
+
+        # `functools.wraps` keeps the name, signature and docstring, so Strands builds the same tool spec.
+        @functools.wraps(func)
+        async def run_async(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            arguments = signature.bind(*args, **kwargs)
+            arguments.apply_defaults()
+            token = _tool_context.set(self._context)
+            try:
+                _check_dependency()
+                return await impl(self._client, arguments.arguments)
+            except Exception as e:
+                return _error_result(e, name)
+            finally:
+                _tool_context.reset(token)
+
+        return tool(run_async)
+
+    async def aclose(self) -> None:
+        """Close the shared client. Calling it again does nothing."""
+        if not self._closed:
+            self._closed = True
+            await self._client.client.http_client.aclose()
+
+    def close(self) -> None:
+        """Close the shared client from sync code, as `agent.cleanup()` does.
+
+        Inside a running event loop, the close is scheduled on that loop; otherwise it runs to completion here.
+        """
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            asyncio.run(self.aclose())
+        else:
+            self._close_task = loop.create_task(self.aclose())
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        await self.aclose()

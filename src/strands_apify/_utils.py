@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import secrets
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import timedelta
@@ -59,7 +60,7 @@ def _panels_enabled() -> bool:
 
 
 try:
-    from apify_client import ApifyClient
+    from apify_client import ApifyClient, ApifyClientAsync
     from apify_client.errors import ApifyApiError
 
     HAS_APIFY_CLIENT = True
@@ -469,6 +470,27 @@ def _web_fetch_result(response: impit.Response, request_body: dict[str, Any]) ->
     }
 
 
+def _resolve_token(token: str | None) -> str:
+    """Return the given token or `APIFY_TOKEN`, raising when there is neither."""
+    token = token or os.getenv('APIFY_TOKEN', '')
+    if not token:
+        raise ValueError(
+            'APIFY_TOKEN environment variable is not set. '
+            'Create an Apify API token at '
+            'https://console.apify.com/settings/integrations?createApiToken=true'
+            '&for=Strands%20Agents&utm_source=strands-agents&utm_medium=integrations'
+            ' (it is shown only once).'
+        )
+    return token
+
+
+def _optional_charge_limit(max_total_charge_usd: Decimal | float | str | None) -> Decimal | None:
+    """Parse a charge limit passed as an argument, keeping `None` so the environment variable applies."""
+    if max_total_charge_usd is None:
+        return None
+    return _parse_charge_limit(max_total_charge_usd, 'max_total_charge_usd')
+
+
 @dataclass(frozen=True)
 class _ActorJob:
     """A run of a wrapped Store Actor, built from the tool arguments and run by the sync or the async tool."""
@@ -490,19 +512,10 @@ class ApifyToolClient:
     """
 
     def __init__(self, token: str | None = None, *, max_total_charge_usd: Decimal | float | str | None = None) -> None:
-        self._max_total_charge_usd = (
-            None if max_total_charge_usd is None else _parse_charge_limit(max_total_charge_usd, 'max_total_charge_usd')
+        self._max_total_charge_usd = _optional_charge_limit(max_total_charge_usd)
+        self.client: ApifyClient = ApifyClient(
+            _resolve_token(token), headers=TRACKING_HEADER, user_agent_suffix=USER_AGENT_SUFFIX
         )
-        token = token or os.getenv('APIFY_TOKEN', '')
-        if not token:
-            raise ValueError(
-                'APIFY_TOKEN environment variable is not set. '
-                'Create an Apify API token at '
-                'https://console.apify.com/settings/integrations?createApiToken=true'
-                '&for=Strands%20Agents&utm_source=strands-agents&utm_medium=integrations'
-                ' (it is shown only once).'
-            )
-        self.client: ApifyClient = ApifyClient(token, headers=TRACKING_HEADER, user_agent_suffix=USER_AGENT_SUFFIX)
 
     def run_actor(
         self,
@@ -611,7 +624,7 @@ def _run_actor_job(client: ApifyToolClient, job: _ActorJob) -> dict[str, Any]:
 class _ToolContext:
     """The client and settings of the `ApifyTools` instance whose tool is running."""
 
-    client: ApifyToolClient
+    client: 'ApifyToolClient | _ApifyToolClientAsync'
     mark_output_untrusted: bool | None
 
 
@@ -622,4 +635,128 @@ _tool_context: ContextVar[_ToolContext | None] = ContextVar('strands_apify_tool_
 def _tool_client() -> ApifyToolClient:
     """Return the shared client of the running `ApifyTools` instance, or a new client from the environment."""
     context = _tool_context.get()
-    return context.client if context is not None else ApifyToolClient()
+    if context is not None and isinstance(context.client, ApifyToolClient):
+        return context.client
+    return ApifyToolClient()
+
+
+class _ApifyToolClientAsync:
+    """The async twin of `ApifyToolClient` on `ApifyClientAsync`. Only the I/O differs; see `ApifyToolClient`."""
+
+    def __init__(self, token: str | None = None, *, max_total_charge_usd: Decimal | float | str | None = None) -> None:
+        self._max_total_charge_usd = _optional_charge_limit(max_total_charge_usd)
+        self.client: ApifyClientAsync = ApifyClientAsync(
+            _resolve_token(token), headers=TRACKING_HEADER, user_agent_suffix=USER_AGENT_SUFFIX
+        )
+
+    async def run_actor(
+        self,
+        actor_id: str,
+        run_input: dict[str, Any] | None = None,
+        timeout_secs: int = DEFAULT_TIMEOUT_SECS,
+        memory_mbytes: int | None = None,
+        build: str | None = None,
+    ) -> dict[str, Any]:
+        call_kwargs = _actor_call_kwargs(
+            actor_id, run_input, timeout_secs, memory_mbytes, build, max_total_charge_usd=self._max_total_charge_usd
+        )
+        actor_run = await self.client.actor(actor_id).call(**call_kwargs)
+        return _run_metadata(actor_run, f'Actor {actor_id}')
+
+    async def get_dataset_items(
+        self,
+        dataset_id: str,
+        limit: int = DEFAULT_DATASET_ITEMS_LIMIT,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        limit, offset = _dataset_page(dataset_id, limit, offset)
+        result = await self.client.dataset(dataset_id).list_items(limit=limit, offset=offset)
+        return list(result.items)
+
+    async def run_actor_and_get_dataset(  # noqa: PLR0917
+        self,
+        actor_id: str,
+        run_input: dict[str, Any] | None = None,
+        timeout_secs: int = DEFAULT_TIMEOUT_SECS,
+        memory_mbytes: int | None = None,
+        build: str | None = None,
+        dataset_items_limit: int = DEFAULT_DATASET_ITEMS_LIMIT,
+        dataset_items_offset: int = 0,
+    ) -> dict[str, Any]:
+        _validate_dataset_items_args(dataset_items_limit, dataset_items_offset)
+        run_metadata = await self.run_actor(actor_id, run_input, timeout_secs, memory_mbytes, build)
+        items = await self.get_dataset_items(run_metadata['dataset_id'], dataset_items_limit, dataset_items_offset)
+        return {**run_metadata, 'items': items}
+
+    async def web_fetch(
+        self,
+        url: str,
+        formats: list[WebFetchFormat] | None = None,
+        headers: dict[str, str] | None = None,
+        wait_ms: int | None = None,
+        timeout_secs: int = DEFAULT_WEB_FETCH_TIMEOUT_SECS,
+    ) -> dict[str, Any]:
+        request_body, timeout_secs = _web_fetch_request(url, formats, headers, wait_ms, timeout_secs)
+        async with impit.AsyncClient(timeout=timeout_secs) as client:
+            try:
+                response = await client.post(
+                    WEB_FETCH_URL,
+                    content=json.dumps(request_body),
+                    headers=_web_fetch_headers(self.client.token),
+                )
+            except impit.TransportError as e:
+                raise _web_fetch_transport_error(e) from e
+            return _web_fetch_result(response, request_body)
+
+    async def run_task(
+        self,
+        task_id: str,
+        task_input: dict[str, Any] | None = None,
+        timeout_secs: int = DEFAULT_TIMEOUT_SECS,
+        memory_mbytes: int | None = None,
+    ) -> dict[str, Any]:
+        call_kwargs = _task_call_kwargs(
+            task_id, task_input, timeout_secs, memory_mbytes, max_total_charge_usd=self._max_total_charge_usd
+        )
+        task_run = await self.client.task(task_id).call(**call_kwargs)
+        return _run_metadata(task_run, f'Task {task_id}')
+
+    async def run_task_and_get_dataset(  # noqa: PLR0917
+        self,
+        task_id: str,
+        task_input: dict[str, Any] | None = None,
+        timeout_secs: int = DEFAULT_TIMEOUT_SECS,
+        memory_mbytes: int | None = None,
+        dataset_items_limit: int = DEFAULT_DATASET_ITEMS_LIMIT,
+        dataset_items_offset: int = 0,
+    ) -> dict[str, Any]:
+        _validate_dataset_items_args(dataset_items_limit, dataset_items_offset)
+        run_metadata = await self.run_task(task_id, task_input, timeout_secs, memory_mbytes)
+        items = await self.get_dataset_items(run_metadata['dataset_id'], dataset_items_limit, dataset_items_offset)
+        return {**run_metadata, 'items': items}
+
+
+async def _run_actor_job_async(client: _ApifyToolClientAsync, job: _ActorJob) -> dict[str, Any]:
+    """Async twin of `_run_actor_job`."""
+    return await client.run_actor_and_get_dataset(
+        actor_id=job.actor_id,
+        run_input=job.run_input,
+        timeout_secs=job.timeout_secs,
+        dataset_items_limit=job.results_limit,
+    )
+
+
+# The body of an async tool: it gets the client and the tool's bound arguments and returns the tool result.
+_AsyncToolImpl = Callable[[_ApifyToolClientAsync, dict[str, Any]], Awaitable[dict[str, Any]]]
+
+
+def _async_actor_job_tool(
+    build_job: Callable[..., _ActorJob], render: Callable[[_ActorJob, dict[str, Any]], dict[str, Any]]
+) -> _AsyncToolImpl:
+    """Return the async body of a wrapped-Actor tool from its job builder and its renderer."""
+
+    async def run(client: _ApifyToolClientAsync, arguments: dict[str, Any]) -> dict[str, Any]:
+        job = build_job(**arguments)
+        return render(job, await _run_actor_job_async(client, job))
+
+    return run
