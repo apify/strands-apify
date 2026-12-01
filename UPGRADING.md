@@ -37,8 +37,9 @@ from strands_apify import ApifyToolClient, apify_run_actor
 
 ## Dependency versions
 
-The package requires `apify-client>=3.4.0,<4.0.0` and `strands-agents>=1.0.0,<2.0.0`. A future Strands 2.0 needs a new
-release of this package.
+The package requires `apify-client>=3.4.0,<4.0.0` and `strands-agents>=1.24.0,<2.0.0`. Strands 1.24.0 is the first
+release that exports `ToolProvider`, which `ApifyTools` builds on, so upgrade Strands if you are on an older 1.x. A
+future Strands 2.0 needs a new release of this package.
 
 ## New: `ApifyTools` and `ApifyToolsAsync`
 
