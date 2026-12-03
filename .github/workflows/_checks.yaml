@@ -95,6 +95,16 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # The tests skip without a token, so a missing secret would otherwise pass CI with every test skipped.
+      - name: Check the test token is available
+        env:
+          APIFY_TOKEN: ${{ secrets.APIFY_TEST_USER_PYTHON_SDK_API_TOKEN }}
+        run: |
+          if [ -z "$APIFY_TOKEN" ]; then
+            echo "::error title=Missing secret::APIFY_TEST_USER_PYTHON_SDK_API_TOKEN is not available to this repository."
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
