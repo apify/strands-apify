@@ -3,8 +3,8 @@
 import pytest
 
 from strands_apify import APIFY_ALL_TOOLS
-from strands_apify.social_media import LINKEDIN_POSTS_MAX_RESULTS
-from strands_apify.utils import MAX_CRAWL_DEPTH, MAX_ITEMS, MAX_MEMORY_MBYTES, MAX_TIMEOUT_SECS
+from strands_apify._social_media import LINKEDIN_POSTS_MAX_RESULTS
+from strands_apify._utils import MAX_CRAWL_DEPTH, MAX_ITEMS, MAX_MEMORY_MBYTES, MAX_TIMEOUT_SECS
 
 CEILINGS = {
     'timeout_secs': MAX_TIMEOUT_SECS,

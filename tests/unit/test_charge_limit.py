@@ -17,12 +17,9 @@ from strands_apify import (
     apify_run_actor_and_get_dataset,
     apify_run_task,
     apify_run_task_and_get_dataset,
-    apify_scrape_url,
 )
 
 ENV_VAR = 'STRANDS_APIFY_MAX_TOTAL_CHARGE_USD'
-
-ignore_scrape_deprecation = pytest.mark.filterwarnings('ignore:apify_scrape_url is deprecated:FutureWarning')
 
 # Every tool that starts a run, with the sub-client whose `.call()` receives the limit.
 RUNS = [
@@ -33,12 +30,6 @@ RUNS = [
     pytest.param(lambda: apify_run_task(task_id='user~my-task'), 'task', id='run_task'),
     pytest.param(lambda: apify_run_task_and_get_dataset(task_id='user~my-task'), 'task', id='run_task_and_get_dataset'),
     pytest.param(lambda: apify_google_search_scraper(search_query='test'), 'actor', id='google_search_scraper'),
-    pytest.param(
-        lambda: apify_scrape_url(url='https://example.com'),
-        'actor',
-        id='scrape_url',
-        marks=ignore_scrape_deprecation,
-    ),
 ]
 
 
@@ -53,7 +44,7 @@ def test_runs_carry_the_charge_limit(
 ) -> None:
     monkeypatch.setenv(ENV_VAR, '0.1')
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = run()
 
     assert result['status'] == 'success', result['content'][0]['text']
@@ -74,7 +65,7 @@ def test_runs_have_no_charge_limit_by_default(
     if value is not None:
         monkeypatch.setenv(ENV_VAR, value)
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = run()
 
     assert result['status'] == 'success', result['content'][0]['text']
@@ -93,7 +84,7 @@ def test_an_invalid_charge_limit_fails_the_run(
 ) -> None:
     monkeypatch.setenv(ENV_VAR, value)
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = run()
 
     assert result['status'] == 'error'

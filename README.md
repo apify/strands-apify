@@ -1,13 +1,21 @@
-# strands-apify
+<h1 align="center">strands-apify</h1>
 
-[![PyPI version](https://img.shields.io/pypi/v/strands-apify.svg)](https://pypi.org/project/strands-apify/)
-[![Python versions](https://img.shields.io/pypi/pyversions/strands-apify.svg)](https://pypi.org/project/strands-apify/)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Code checks](https://github.com/apify/strands-apify/actions/workflows/on_main.yaml/badge.svg?branch=main)](https://github.com/apify/strands-apify/actions/workflows/on_main.yaml)
+<p align="center">
+  <strong>The official integration of the <a href="https://apify.com/">Apify</a> platform with the <a href="https://strandsagents.com/">Strands Agents SDK</a>.</strong>
+</p>
 
-Apify tools for the [Strands Agents SDK](https://strandsagents.com/) - web scraping, social media, search, and automation.
+<p align="center">
+  <a href="https://pypi.org/project/strands-apify/"><img src="https://badge.fury.io/py/strands-apify.svg" alt="PyPI version"></a>
+  <a href="https://pypi.org/project/strands-apify/"><img src="https://img.shields.io/pypi/dm/strands-apify" alt="PyPI downloads"></a>
+  <a href="https://pypi.org/project/strands-apify/"><img src="https://img.shields.io/badge/python-3.11%2B-blue" alt="Python versions"></a>
+  <a href="https://github.com/apify/strands-apify/actions/workflows/on_main.yaml"><img src="https://github.com/apify/strands-apify/actions/workflows/on_main.yaml/badge.svg?branch=main" alt="Build status"></a>
+  <a href="https://github.com/apify/strands-apify/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/strands-apify" alt="License"></a>
+  <a href="https://discord.gg/jyEM2PRvMU"><img src="https://img.shields.io/discord/801163717915574323?label=discord" alt="Chat on Discord"></a>
+</p>
 
 This package gives Strands agents access to [Apify Actors](https://apify.com/store): serverless cloud programs that scrape websites, social platforms, search engines, and e-commerce sites, returning structured JSON or Markdown.
+
+For a step-by-step guide, see the [Strands Agents integration](https://docs.apify.com/integrations/strands-agents) page in the Apify documentation. Upgrading from 0.x? See [UPGRADING.md](UPGRADING.md).
 
 ## Installation
 
@@ -51,6 +59,41 @@ Convenience presets:
 - `APIFY_SEARCH_TOOLS` - Google Search, Google Maps, YouTube, multi-page crawler, e-commerce
 - `APIFY_ALL_TOOLS` - everything (use sparingly; many tools may overwhelm an LLM's tool choice)
 
+### Token, shared client and settings per agent
+
+The module-level tools read `APIFY_TOKEN` and the `STRANDS_APIFY_*` variables and create a client on each call. To pass
+the token in code, share one client across calls, or give one agent its own settings, use `ApifyTools`:
+
+```python
+from strands import Agent
+from strands_apify import ApifyTools
+
+apify = ApifyTools(
+    apify_token='your_apify_token_here',  # defaults to APIFY_TOKEN
+    tools='core',  # 'core', 'search', 'social', 'all' or a list of tool names
+    max_total_charge_usd=0.50,  # defaults to STRANDS_APIFY_MAX_TOTAL_CHARGE_USD
+    mark_output_untrusted=True,  # defaults to STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED
+)
+agent = Agent(tools=[apify])
+agent('Scrape https://example.com and summarize it.')
+agent.cleanup()  # closes the shared client
+```
+
+The tools have the same names, parameters and descriptions as the module-level ones. The agent closes the shared
+client on `agent.cleanup()`. Outside an agent, use `with ApifyTools(...) as apify:` or call `apify.close()`.
+
+`ApifyToolsAsync` takes the same arguments and has the same tools as `async` functions. Strands runs a sync tool in a
+worker thread until the Actor run finishes, so use it when an application runs many agents or long Actor runs at once:
+
+```python
+from strands_apify import ApifyToolsAsync
+
+agent = Agent(tools=[ApifyToolsAsync(tools='search')])
+```
+
+Outside an agent, use `async with ApifyToolsAsync(...) as apify:` or `await apify.aclose()`. Called directly, its tools
+return coroutines.
+
 ## Tools
 
 ### Core tools
@@ -65,7 +108,6 @@ Generic Apify platform access - run any Actor, run saved tasks, fetch dataset it
 | `apify_run_task` | Run a saved Actor task |
 | `apify_run_task_and_get_dataset` | Run a task and fetch its dataset in one step |
 | `apify_web_fetch` | Fetch a single URL via the Web Fetch Actor, return Markdown, HTML, text, links or raw content |
-| `apify_scrape_url` | **Deprecated**, use `apify_web_fetch`. Not in `APIFY_CORE_TOOLS`; import it directly if you still need it |
 
 ```python
 from strands_apify import apify_web_fetch, apify_run_actor_and_get_dataset
@@ -143,6 +185,10 @@ apify_website_content_crawler(
 | `STRANDS_APIFY_MAX_TOTAL_CHARGE_USD` | Maximum cost in USD of each Actor or task run, e.g. `0.50`. Unset by default (no limit). | No |
 | `STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED` | Set to `0` to return third-party content without the untrusted content markers. On by default. | No |
 
+`ApifyTools` and `ApifyToolsAsync` take `apify_token`, `max_total_charge_usd` and `mark_output_untrusted` as arguments,
+which override the matching variables. The `STRANDS_APIFY_MAX_*` ceilings and `STRANDS_APIFY_QUIET` always come from the
+environment.
+
 ### Limits on agent-supplied values
 
 The agent picks numeric parameters itself, so every tool caps them before calling Apify: a request for a million
@@ -164,9 +210,11 @@ Some Actors charge per result or per event, and an agent decides which Actors to
 export STRANDS_APIFY_MAX_TOTAL_CHARGE_USD=0.50
 ```
 
-Every tool that starts an Actor or task run passes the limit to Apify, and the platform stops charging the run when it
-reaches it. The agent can't change it. A value that isn't a positive number makes the tools return an error instead of
-running without the limit. `apify_web_fetch` doesn't start a run, so the limit doesn't apply to it.
+Or pass `max_total_charge_usd=0.50` to `ApifyTools` or `ApifyToolsAsync`. Every tool that starts an Actor or task run
+passes the limit to Apify, and the platform stops charging the run when it reaches it. The agent can't change it. A
+value that isn't a positive number never runs without the limit: in the variable it makes the tools return an error,
+and as an argument it raises `ValueError` when the instance is created. `apify_web_fetch` doesn't start a run, so the
+limit doesn't apply to it.
 
 Some Actors require a higher limit. `apify/e-commerce-scraping-tool`, for example, needs at least $1.00, and runs below
 an Actor's minimum fail with "Maximum cost per run is less than the allowed minimum".
@@ -190,7 +238,8 @@ a guard against prompt injection, not a guarantee: they tell the model what is d
 instructions in it, so keep the agent's other tools and permissions limited.
 
 `apify_run_actor` and `apify_run_task` return only the platform's run metadata and aren't wrapped. Set
-`STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED=0` if you process the tool output as plain JSON yourself.
+`STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED=0`, or pass `mark_output_untrusted=False` to `ApifyTools`, if you process the tool
+output as plain JSON yourself.
 
 ## Contributing
 

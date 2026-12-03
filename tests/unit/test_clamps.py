@@ -5,7 +5,7 @@ from collections.abc import Callable
 
 import pytest
 
-from strands_apify.utils import (
+from strands_apify._utils import (
     MAX_CRAWL_DEPTH,
     MAX_ITEMS,
     MAX_MEMORY_MBYTES,

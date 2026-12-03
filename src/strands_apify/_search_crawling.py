@@ -14,15 +14,19 @@ from typing import Any
 
 from strands import tool
 
-from .utils import (
+from ._utils import (
     DEFAULT_TIMEOUT_SECS,
     WEBSITE_CONTENT_CRAWLER,
-    ApifyToolClient,
+    _ActorJob,
+    _async_actor_job_tool,
+    _AsyncToolImpl,
     _check_dependency,
     _clamp_depth,
     _clamp_items,
     _error_result,
+    _run_actor_job,
     _success_result,
+    _tool_client,
     _validate_non_negative,
     _validate_url,
     _validate_urls,
@@ -37,29 +41,43 @@ DEFAULT_SEARCH_RESULTS_LIMIT = 20
 VALID_ECOMMERCE_URL_TYPES = ('product', 'listing')
 
 
-def _search_crawl_result(
-    *,
-    actor_name: str,
-    client: ApifyToolClient,
-    run_input: dict[str, Any],
-    actor_id: str,
-    timeout_secs: int,
-    results_limit: int,
-) -> dict[str, Any]:
-    """Run a search/crawling Actor and return formatted results."""
-    result = client.run_actor_and_get_dataset(
-        actor_id=actor_id,
-        run_input=run_input,
-        timeout_secs=timeout_secs,
-        dataset_items_limit=results_limit,
-    )
+def _search_crawl_success(job: _ActorJob, result: dict[str, Any]) -> dict[str, Any]:
+    """Return the tool result of a finished search or crawling run."""
     return _success_result(
         text=json.dumps(result, indent=2, default=str),
-        untrusted_source=f'apify:{actor_id}',
+        untrusted_source=f'apify:{job.actor_id}',
         panel_body=(
-            f'[green]{actor_name} completed[/green]\nRun ID: {result["run_id"]}\nItems returned: {len(result["items"])}'
+            f'[green]{job.actor_name} completed[/green]\n'
+            f'Run ID: {result["run_id"]}\n'
+            f'Items returned: {len(result["items"])}'
         ),
-        panel_title=f'Apify: {actor_name}',
+        panel_title=f'Apify: {job.actor_name}',
+    )
+
+
+def _google_search_scraper_job(
+    search_query: str,
+    results_limit: int = 10,
+    country_code: str | None = None,
+    language_code: str | None = None,
+    timeout_secs: int = DEFAULT_TIMEOUT_SECS,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    max_pages = max(1, (results_limit + 9) // 10)
+    run_input: dict[str, Any] = {
+        'queries': search_query,
+        'maxPagesPerQuery': max_pages,
+    }
+    if country_code is not None:
+        run_input['countryCode'] = country_code
+    if language_code is not None:
+        run_input['languageCode'] = language_code
+    return _ActorJob(
+        actor_name='Google Search Scraper',
+        run_input=run_input,
+        actor_id=GOOGLE_SEARCH_SCRAPER_ID,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
     )
 
 
@@ -92,27 +110,36 @@ def apify_google_search_scraper(
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        client = ApifyToolClient()
-        max_pages = max(1, (results_limit + 9) // 10)
-        run_input: dict[str, Any] = {
-            'queries': search_query,
-            'maxPagesPerQuery': max_pages,
-        }
-        if country_code is not None:
-            run_input['countryCode'] = country_code
-        if language_code is not None:
-            run_input['languageCode'] = language_code
-        return _search_crawl_result(
-            actor_name='Google Search Scraper',
-            client=client,
-            run_input=run_input,
-            actor_id=GOOGLE_SEARCH_SCRAPER_ID,
-            timeout_secs=timeout_secs,
-            results_limit=results_limit,
-        )
+        job = _google_search_scraper_job(search_query, results_limit, country_code, language_code, timeout_secs)
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_google_search_scraper')
+
+
+def _google_places_scraper_job(  # noqa: PLR0917
+    search_query: str,
+    results_limit: int = DEFAULT_SEARCH_RESULTS_LIMIT,
+    language: str | None = None,
+    include_reviews: bool = False,  # noqa: FBT001, FBT002
+    max_reviews: int = 5,
+    timeout_secs: int = DEFAULT_TIMEOUT_SECS,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    max_reviews = _clamp_items(max_reviews)
+    run_input: dict[str, Any] = {
+        'searchStringsArray': [search_query],
+        'maxCrawledPlacesPerSearch': results_limit,
+        'maxReviews': max_reviews if include_reviews else 0,
+    }
+    if language is not None:
+        run_input['language'] = language
+    return _ActorJob(
+        actor_name='Google Places Scraper',
+        run_input=run_input,
+        actor_id=GOOGLE_PLACES_SCRAPER_ID,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
+    )
 
 
 @tool
@@ -144,26 +171,39 @@ def apify_google_places_scraper(  # noqa: PLR0917
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        max_reviews = _clamp_items(max_reviews)
-        client = ApifyToolClient()
-        run_input: dict[str, Any] = {
-            'searchStringsArray': [search_query],
-            'maxCrawledPlacesPerSearch': results_limit,
-            'maxReviews': max_reviews if include_reviews else 0,
-        }
-        if language is not None:
-            run_input['language'] = language
-        return _search_crawl_result(
-            actor_name='Google Places Scraper',
-            client=client,
-            run_input=run_input,
-            actor_id=GOOGLE_PLACES_SCRAPER_ID,
-            timeout_secs=timeout_secs,
-            results_limit=results_limit,
+        job = _google_places_scraper_job(
+            search_query, results_limit, language, include_reviews, max_reviews, timeout_secs
         )
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_google_places_scraper')
+
+
+def _youtube_scraper_job(
+    search_query: str | None = None,
+    urls: list[str] | None = None,
+    results_limit: int = DEFAULT_SEARCH_RESULTS_LIMIT,
+    timeout_secs: int = DEFAULT_TIMEOUT_SECS,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    if not search_query and not urls:
+        raise ValueError("At least one of 'search_query' or 'urls' must be provided.")
+    if urls is not None:
+        _validate_urls(urls, 'urls')
+    run_input: dict[str, Any] = {
+        'maxResults': results_limit,
+    }
+    if search_query is not None:
+        run_input['searchQueries'] = [search_query]
+    if urls is not None:
+        run_input['startUrls'] = [{'url': u} for u in urls]
+    return _ActorJob(
+        actor_name='YouTube Scraper',
+        run_input=run_input,
+        actor_id=YOUTUBE_SCRAPER_ID,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
+    )
 
 
 @tool
@@ -190,29 +230,35 @@ def apify_youtube_scraper(
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        if not search_query and not urls:
-            raise ValueError("At least one of 'search_query' or 'urls' must be provided.")
-        if urls is not None:
-            _validate_urls(urls, 'urls')
-        client = ApifyToolClient()
-        run_input: dict[str, Any] = {
-            'maxResults': results_limit,
-        }
-        if search_query is not None:
-            run_input['searchQueries'] = [search_query]
-        if urls is not None:
-            run_input['startUrls'] = [{'url': u} for u in urls]
-        return _search_crawl_result(
-            actor_name='YouTube Scraper',
-            client=client,
-            run_input=run_input,
-            actor_id=YOUTUBE_SCRAPER_ID,
-            timeout_secs=timeout_secs,
-            results_limit=results_limit,
-        )
+        job = _youtube_scraper_job(search_query, urls, results_limit, timeout_secs)
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_youtube_scraper')
+
+
+def _website_content_crawler_job(
+    start_url: str,
+    max_pages: int = 10,
+    max_depth: int = 2,
+    timeout_secs: int = DEFAULT_TIMEOUT_SECS,
+) -> _ActorJob:
+    _validate_non_negative(max_depth, 'max_depth')
+    max_pages = _clamp_items(max_pages)
+    max_depth = _clamp_depth(max_depth)
+    _validate_url(start_url)
+    run_input: dict[str, Any] = {
+        'startUrls': [{'url': start_url}],
+        'maxCrawlPages': max_pages,
+        'maxCrawlDepth': max_depth,
+        'proxyConfiguration': {'useApifyProxy': True},
+    }
+    return _ActorJob(
+        actor_name='Website Content Crawler',
+        run_input=run_input,
+        actor_id=WEBSITE_CONTENT_CRAWLER,
+        timeout_secs=timeout_secs,
+        results_limit=max_pages,
+    )
 
 
 @tool
@@ -240,27 +286,34 @@ def apify_website_content_crawler(
     """
     try:
         _check_dependency()
-        _validate_non_negative(max_depth, 'max_depth')
-        max_pages = _clamp_items(max_pages)
-        max_depth = _clamp_depth(max_depth)
-        client = ApifyToolClient()
-        _validate_url(start_url)
-        run_input: dict[str, Any] = {
-            'startUrls': [{'url': start_url}],
-            'maxCrawlPages': max_pages,
-            'maxCrawlDepth': max_depth,
-            'proxyConfiguration': {'useApifyProxy': True},
-        }
-        return _search_crawl_result(
-            actor_name='Website Content Crawler',
-            client=client,
-            run_input=run_input,
-            actor_id=WEBSITE_CONTENT_CRAWLER,
-            timeout_secs=timeout_secs,
-            results_limit=max_pages,
-        )
+        job = _website_content_crawler_job(start_url, max_pages, max_depth, timeout_secs)
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_website_content_crawler')
+
+
+def _ecommerce_scraper_job(
+    url: str,
+    url_type: str = 'product',
+    results_limit: int = DEFAULT_SEARCH_RESULTS_LIMIT,
+    timeout_secs: int = DEFAULT_TIMEOUT_SECS,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    _validate_url(url)
+    if url_type not in VALID_ECOMMERCE_URL_TYPES:
+        raise ValueError(f"Invalid url_type '{url_type}'. Must be one of: {', '.join(VALID_ECOMMERCE_URL_TYPES)}.")
+    url_field = 'listingUrls' if url_type == 'listing' else 'detailsUrls'
+    run_input: dict[str, Any] = {
+        url_field: [{'url': url}],
+        'maxProductResults': results_limit,
+    }
+    return _ActorJob(
+        actor_name='E-commerce Scraper',
+        run_input=run_input,
+        actor_id=ECOMMERCE_SCRAPER_ID,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
+    )
 
 
 @tool
@@ -290,24 +343,8 @@ def apify_ecommerce_scraper(
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        client = ApifyToolClient()
-        _validate_url(url)
-        if url_type not in VALID_ECOMMERCE_URL_TYPES:
-            raise ValueError(f"Invalid url_type '{url_type}'. Must be one of: {', '.join(VALID_ECOMMERCE_URL_TYPES)}.")
-        url_field = 'listingUrls' if url_type == 'listing' else 'detailsUrls'
-        run_input: dict[str, Any] = {
-            url_field: [{'url': url}],
-            'maxProductResults': results_limit,
-        }
-        return _search_crawl_result(
-            actor_name='E-commerce Scraper',
-            client=client,
-            run_input=run_input,
-            actor_id=ECOMMERCE_SCRAPER_ID,
-            timeout_secs=timeout_secs,
-            results_limit=results_limit,
-        )
+        job = _ecommerce_scraper_job(url, url_type, results_limit, timeout_secs)
+        return _search_crawl_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_ecommerce_scraper')
 
@@ -319,3 +356,12 @@ APIFY_SEARCH_TOOLS = [
     apify_website_content_crawler,
     apify_ecommerce_scraper,
 ]
+
+# The async bodies of the tools, for `ApifyToolsAsync`.
+_ASYNC_TOOL_IMPLS: dict[str, _AsyncToolImpl] = {
+    'apify_google_search_scraper': _async_actor_job_tool(_google_search_scraper_job, _search_crawl_success),
+    'apify_google_places_scraper': _async_actor_job_tool(_google_places_scraper_job, _search_crawl_success),
+    'apify_youtube_scraper': _async_actor_job_tool(_youtube_scraper_job, _search_crawl_success),
+    'apify_website_content_crawler': _async_actor_job_tool(_website_content_crawler_job, _search_crawl_success),
+    'apify_ecommerce_scraper': _async_actor_job_tool(_ecommerce_scraper_job, _search_crawl_success),
+}
