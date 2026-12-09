@@ -70,7 +70,7 @@ from strands_apify import ApifyTools
 
 apify = ApifyTools(
     apify_token='your_apify_token_here',  # defaults to APIFY_TOKEN
-    tools='core',  # 'core', 'search', 'social', 'all' or a list of tool names
+    tools='core',  # 'core', 'search', 'social', 'all', or a list of tool names or tools
     max_total_charge_usd=0.50,  # defaults to STRANDS_APIFY_MAX_TOTAL_CHARGE_USD
     mark_output_untrusted=True,  # defaults to STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED
 )
@@ -80,7 +80,8 @@ agent.cleanup()  # closes the shared client
 ```
 
 The tools have the same names, parameters and descriptions as the module-level ones. The agent closes the shared
-client on `agent.cleanup()`. Outside an agent, use `with ApifyTools(...) as apify:` or call `apify.close()`.
+client on `agent.cleanup()`, and an agent that registers later gets a new one, so one instance can serve an agent per
+request. Outside an agent, use `with ApifyTools(...) as apify:` or call `apify.close()`.
 
 `ApifyToolsAsync` takes the same arguments and has the same tools as `async` functions. Strands runs a sync tool in a
 worker thread until the Actor run finishes, so use it when an application runs many agents or long Actor runs at once:

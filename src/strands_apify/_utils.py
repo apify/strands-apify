@@ -632,7 +632,7 @@ class _ToolContext:
     mark_output_untrusted: bool | None
 
 
-# Set by `ApifyTools` around each of its tool calls. Unset, the tools work from the environment as before.
+# Set by `ApifyTools` around each of its tool calls. Unset, the tools build a client from the environment on every call.
 _tool_context: ContextVar[_ToolContext | None] = ContextVar('strands_apify_tool_context', default=None)
 
 

@@ -83,11 +83,11 @@ from strands_apify import ApifyTools, ApifyToolsAsync
 
 apify = ApifyTools(
     apify_token="...",           # defaults to APIFY_TOKEN
-    tools="core",                # "core", "search", "social", "all" or a list of tool names
+    tools="core",                # "core", "search", "social", "all", or a list of tool names or tools
     max_total_charge_usd=0.50,   # defaults to STRANDS_APIFY_MAX_TOTAL_CHARGE_USD
     mark_output_untrusted=True,  # defaults to STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED
 )
-agent = Agent(tools=[apify])  # one shared client, closed on agent.cleanup()
+agent = Agent(tools=[apify])  # one shared client, closed on agent.cleanup() and reopened for a later agent
 ```
 
 - A Strands `ToolProvider`. Its tools have the same names, parameters and descriptions as

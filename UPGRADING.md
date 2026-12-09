@@ -3,8 +3,8 @@
 Version 1.0 has breaking changes from 0.x. This guide covers each one and what to change in your code. For the full
 list of changes, see the [changelog](https://github.com/apify/strands-apify/blob/main/CHANGELOG.md).
 
-If you import the tools and presets from `strands_apify` and set `APIFY_TOKEN` in the environment, you only need to
-check the dependency versions below.
+If you import the tools and presets from `strands_apify`, set `APIFY_TOKEN` in the environment and don't use
+`apify_scrape_url`, you only need to check the dependency versions below.
 
 ## `apify_scrape_url` is removed
 

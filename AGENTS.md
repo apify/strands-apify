@@ -4,9 +4,9 @@ This file provides guidance to programming agents when working with code in this
 
 Apify tools for the [Strands Agents SDK](https://strandsagents.com/), published on PyPI as `strands-apify` (module
 `strands_apify`). The public API is what `src/strands_apify/__init__.py` exports: the tools in `_core.py`,
-`_social_media.py` and `_search_crawling.py`, the `APIFY_*_TOOLS` presets and `ApifyToolClient` from `_utils.py`. The
-modules are private: users import only from `strands_apify`, and `tests/unit/test_public_api.py` checks that the root
-exports exactly `__all__`.
+`_social_media.py` and `_search_crawling.py`, the `APIFY_*_TOOLS` presets, `ApifyToolClient` from `_utils.py`, and
+`ApifyTools` and `ApifyToolsAsync` from `_apify_tools.py`. The modules are private: users import only from
+`strands_apify`, and `tests/unit/test_public_api.py` checks that the root exports exactly `__all__`.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tasks, PR conventions and releases. It applies to agents too.
 
@@ -24,8 +24,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, tasks, PR conventions and rel
 - Numeric values the LLM supplies go through the `_clamp_*` helpers in `_utils.py`. A clamped parameter's description
   states its ceiling as `(clamped to N max by default)`, which `tests/unit/test_clamp_descriptions.py` checks.
 - Settings the LLM must not change, like the charge limit (`STRANDS_APIFY_MAX_TOTAL_CHARGE_USD`), are environment
-  variables read by `_utils.py`, never tool parameters. Every Actor and task `.call()` passes
-  `max_total_charge_usd=_charge_limit()`.
+  variables read by `_utils.py`, never tool parameters. Every Actor and task `.call()` passes `max_total_charge_usd`
+  from `_actor_call_kwargs` / `_task_call_kwargs`: the `ApifyTools` argument when set, else `_charge_limit()`.
 - A tool that returns third-party content passes `untrusted_source` to `_success_result`: `apify:<actor id>`,
   `apify:task/<id>` or `apify:dataset/<id>`. The text is then wrapped in untrusted content markers with a random id
   per call, unless `STRANDS_APIFY_MARK_OUTPUT_UNTRUSTED=0`.

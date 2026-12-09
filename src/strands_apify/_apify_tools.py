@@ -127,8 +127,9 @@ class ApifyTools(_ApifyToolsBase[ApifyToolClient]):
     """The Apify tools for a Strands agent, with an explicit token, one shared client and their own settings.
 
     Pass the instance to `Agent(tools=[...])`. The tools have the same names, parameters and descriptions as the
-    module-level tools. The agent closes the shared client on `agent.cleanup()`; outside an agent, use the instance
-    as a context manager or call `close()`.
+    module-level tools. The agent closes the shared client on `agent.cleanup()`, and an agent that registers later gets
+    a new one, so one instance can serve agents that come and go. Outside an agent, use the instance as a context
+    manager or call `close()`.
 
     Args:
         apify_token: Apify API token. Defaults to the `APIFY_TOKEN` environment variable.
@@ -198,8 +199,8 @@ class ApifyToolsAsync(_ApifyToolsBase[_ApifyToolClientAsync]):
     """`ApifyTools` with `async` tools on `ApifyClientAsync`, so a long Actor run doesn't hold a worker thread.
 
     The tools have the same names, parameters, descriptions and results as in `ApifyTools`. Calling one directly
-    returns a coroutine. The agent closes the shared client on `agent.cleanup()`; outside an agent, use the instance
-    as an async context manager or call `aclose()`.
+    returns a coroutine. The agent closes the shared client on `agent.cleanup()`, and an agent that registers later
+    gets a new one. Outside an agent, use the instance as an async context manager or call `aclose()`.
 
     Args:
         apify_token: Apify API token. Defaults to the `APIFY_TOKEN` environment variable.
@@ -264,7 +265,8 @@ class ApifyToolsAsync(_ApifyToolsBase[_ApifyToolClientAsync]):
     def close(self) -> None:
         """Close the shared client from sync code, as `agent.cleanup()` does.
 
-        Inside a running event loop, the close is scheduled on that loop; otherwise it runs to completion here.
+        Inside a running event loop, the close is scheduled on that loop and may not finish before the loop ends;
+        otherwise it runs to completion here in a new event loop. In async code, use `await aclose()` instead.
         """
         if self._closed:
             return
