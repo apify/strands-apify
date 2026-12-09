@@ -106,7 +106,7 @@ def _format_error(e: Exception) -> str:
             case 400:
                 return f'Invalid request: {msg}'
             case 401:
-                return 'Authentication failed. Verify your APIFY_TOKEN is valid.'
+                return 'Authentication failed. Verify the Apify token in APIFY_TOKEN or the apify_token argument.'
             case 402:
                 return 'Insufficient Apify plan credits or subscription limits exceeded.'
             case 404:
@@ -471,11 +471,15 @@ def _web_fetch_result(response: impit.Response, request_body: dict[str, Any]) ->
 
 
 def _resolve_token(token: str | None) -> str:
-    """Return the given token or `APIFY_TOKEN`, raising when there is neither."""
-    token = token or os.getenv('APIFY_TOKEN', '')
+    """Return the given token, or `APIFY_TOKEN` when none is given. Raise when the result is empty."""
+    if token is not None:
+        if not token:
+            raise ValueError('apify_token is empty. Pass a token, or leave it unset to use APIFY_TOKEN.')
+        return token
+    token = os.getenv('APIFY_TOKEN', '')
     if not token:
         raise ValueError(
-            'APIFY_TOKEN environment variable is not set. '
+            'APIFY_TOKEN environment variable is not set. Set it, or pass the token as `apify_token` to `ApifyTools`. '
             'Create an Apify API token at '
             'https://console.apify.com/settings/integrations?createApiToken=true'
             '&for=Strands%20Agents&utm_source=strands-agents&utm_medium=integrations'

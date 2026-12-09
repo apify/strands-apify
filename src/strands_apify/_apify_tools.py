@@ -46,8 +46,8 @@ _PRESETS: dict[str, Sequence[_ModuleTool]] = {
 _ASYNC_TOOL_IMPLS = {**_CORE_ASYNC_TOOL_IMPLS, **_SOCIAL_ASYNC_TOOL_IMPLS, **_SEARCH_ASYNC_TOOL_IMPLS}
 
 
-def _select_tools(tools: str | Sequence[str]) -> list[_ModuleTool]:
-    """Return the module-level tools named by a preset or a list of tool names."""
+def _select_tools(tools: str | Sequence[str | AgentTool]) -> list[_ModuleTool]:
+    """Return the module-level tools named by a preset, or by a list of tool names or tools."""
     if isinstance(tools, str):
         if tools not in _PRESETS:
             raise ValueError(
@@ -55,12 +55,13 @@ def _select_tools(tools: str | Sequence[str]) -> list[_ModuleTool]:
             )
         return list(_PRESETS[tools])
     by_name = {t.tool_name: t for t in _PRESETS['all']}
-    unknown = [name for name in tools if name not in by_name]
+    names: list[str] = [t if isinstance(t, str) else getattr(t, 'tool_name', repr(t)) for t in tools]
+    unknown = [name for name in names if name not in by_name]
     if unknown:
         raise ValueError(f'Unknown tools: {", ".join(unknown)}. Known tools: {", ".join(by_name)}.')
-    if not tools:
+    if not names:
         raise ValueError('tools must name at least one tool.')
-    return [by_name[name] for name in tools]
+    return [by_name[name] for name in names]
 
 
 class _ApifyToolsBase(ToolProvider, Generic[_ClientT]):
@@ -130,7 +131,8 @@ class ApifyTools(_ApifyToolsBase[ApifyToolClient]):
 
     Args:
         apify_token: Apify API token. Defaults to the `APIFY_TOKEN` environment variable.
-        tools: A preset (`'core'`, `'search'`, `'social'` or `'all'`) or a list of tool names. Defaults to `'core'`.
+        tools: A preset (`'core'`, `'search'`, `'social'` or `'all'`), or a list of tool names or tools such as
+            `APIFY_SEARCH_TOOLS`. Defaults to `'core'`.
         max_total_charge_usd: Maximum cost in USD of each Actor or task run. Defaults to the
             `STRANDS_APIFY_MAX_TOTAL_CHARGE_USD` environment variable.
         mark_output_untrusted: Whether to wrap third-party content in untrusted content markers. Defaults to the
@@ -145,7 +147,7 @@ class ApifyTools(_ApifyToolsBase[ApifyToolClient]):
         self,
         apify_token: str | None = None,
         *,
-        tools: str | Sequence[str] = 'core',
+        tools: str | Sequence[str | AgentTool] = 'core',
         max_total_charge_usd: Decimal | float | str | None = None,
         mark_output_untrusted: bool | None = None,
     ) -> None:
@@ -200,7 +202,8 @@ class ApifyToolsAsync(_ApifyToolsBase[_ApifyToolClientAsync]):
 
     Args:
         apify_token: Apify API token. Defaults to the `APIFY_TOKEN` environment variable.
-        tools: A preset (`'core'`, `'search'`, `'social'` or `'all'`) or a list of tool names. Defaults to `'core'`.
+        tools: A preset (`'core'`, `'search'`, `'social'` or `'all'`), or a list of tool names or tools such as
+            `APIFY_SEARCH_TOOLS`. Defaults to `'core'`.
         max_total_charge_usd: Maximum cost in USD of each Actor or task run. Defaults to the
             `STRANDS_APIFY_MAX_TOTAL_CHARGE_USD` environment variable.
         mark_output_untrusted: Whether to wrap third-party content in untrusted content markers. Defaults to the
@@ -215,7 +218,7 @@ class ApifyToolsAsync(_ApifyToolsBase[_ApifyToolClientAsync]):
         self,
         apify_token: str | None = None,
         *,
-        tools: str | Sequence[str] = 'core',
+        tools: str | Sequence[str | AgentTool] = 'core',
         max_total_charge_usd: Decimal | float | str | None = None,
         mark_output_untrusted: bool | None = None,
     ) -> None:

@@ -10,6 +10,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
+from apify_client.errors import ApifyApiError
 from conftest import MOCK_ACTOR_RUN, MOCK_DATASET_ITEMS
 
 import strands_apify
@@ -64,8 +65,28 @@ def test_the_token_falls_back_to_the_environment(apify_client_cls: MagicMock) ->
 def test_a_missing_token_fails_on_construction(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('APIFY_TOKEN', raising=False)
 
-    with pytest.raises(ValueError, match='APIFY_TOKEN'):
+    with pytest.raises(ValueError, match='APIFY_TOKEN') as error:
         ApifyTools()
+
+    assert 'apify_token' in str(error.value)
+
+
+@pytest.mark.usefixtures('mock_apify_env')
+def test_an_empty_token_fails_instead_of_using_the_environment() -> None:
+    """An unset secret passed as `''` must not silently use the token of whatever account the environment has."""
+    with pytest.raises(ValueError, match='apify_token is empty'):
+        ApifyTools(apify_token='')
+
+
+def test_an_authentication_error_names_both_token_sources(mock_apify_client: MagicMock) -> None:
+    response = MagicMock(status_code=401, text='Unauthorized')
+    response.json.return_value = {'error': {'type': 'test-error', 'message': 'Unauthorized'}}
+    mock_apify_client.dataset.return_value.list_items.side_effect = ApifyApiError(response, attempt=1)
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
+        result = _tool(ApifyTools(apify_token=TOKEN), 'apify_get_dataset_items')(dataset_id='dataset-1')
+
+    assert 'APIFY_TOKEN' in _text(result)
+    assert 'apify_token' in _text(result)
 
 
 def test_tool_calls_share_one_client(apify_client_cls: MagicMock, mock_apify_client: MagicMock) -> None:
@@ -116,9 +137,24 @@ def test_tools_selects_a_preset_or_names(selection: str | list[str] | None, expe
     assert [t.tool_name for t in apify_tools.tools] == [t.tool_name for t in expected]
 
 
-@pytest.mark.parametrize('selection', ['everything', ['apify_web_fetch', 'apify_scrape_url'], []])
+@pytest.mark.parametrize(
+    ('selection', 'expected'),
+    [
+        (APIFY_SEARCH_TOOLS, [t.tool_name for t in APIFY_SEARCH_TOOLS]),
+        ([strands_apify.apify_web_fetch, 'apify_youtube_scraper'], ['apify_web_fetch', 'apify_youtube_scraper']),
+    ],
+)
 @pytest.mark.usefixtures('apify_client_cls')
-def test_an_unknown_selection_fails_on_construction(selection: str | list[str]) -> None:
+def test_tools_accepts_tool_objects(selection: list, expected: list[str]) -> None:
+    """The presets are lists of tools, so `tools=APIFY_SEARCH_TOOLS` is an easy thing to write."""
+    apify_tools = ApifyTools(apify_token=TOKEN, tools=selection)
+
+    assert [t.tool_name for t in apify_tools.tools] == expected
+
+
+@pytest.mark.parametrize('selection', ['everything', ['apify_web_fetch', 'apify_scrape_url'], [], [42]])
+@pytest.mark.usefixtures('apify_client_cls')
+def test_an_unknown_selection_fails_on_construction(selection: str | list) -> None:
     with pytest.raises(ValueError, match='tools'):
         ApifyTools(apify_token=TOKEN, tools=selection)
 
