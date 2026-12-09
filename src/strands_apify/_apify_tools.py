@@ -74,6 +74,7 @@ class _ApifyToolsBase(ToolProvider, Generic[_ClientT]):
         max_total_charge_usd: Decimal | float | str | None,
         mark_output_untrusted: bool | None,
     ) -> None:
+        _check_dependency()
         # Resolved once, so a client reopened for a later agent doesn't read the environment again.
         self._token = _resolve_token(apify_token)
         self._max_total_charge_usd = _optional_charge_limit(max_total_charge_usd)
@@ -246,7 +247,6 @@ class ApifyToolsAsync(_ApifyToolsBase[_ApifyToolClientAsync]):
             arguments.apply_defaults()
             token = _tool_context.set(self._context)
             try:
-                _check_dependency()
                 return await impl(self._client, arguments.arguments)
             except Exception as e:
                 return _error_result(e, name)

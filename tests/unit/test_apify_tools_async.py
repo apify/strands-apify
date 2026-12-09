@@ -16,7 +16,7 @@ import impit
 import pytest
 from conftest import MOCK_ACTOR_RUN, MOCK_DATASET_ITEMS, MOCK_FAILED_RUN
 
-from strands_apify import APIFY_ALL_TOOLS, ApifyTools, ApifyToolsAsync
+from strands_apify import APIFY_ALL_TOOLS, APIFY_SEARCH_TOOLS, APIFY_SOCIAL_TOOLS, ApifyTools, ApifyToolsAsync
 
 TOKEN = 'apify_api_explicit-token'
 
@@ -139,6 +139,21 @@ def test_a_web_fetch_transport_error_is_reported(async_client: MagicMock) -> Non
     assert 'Request to Web Fetch at https://web-fetch.apify.actor/ failed: refused' in result['content'][0]['text']
 
 
+@pytest.mark.parametrize('tool', [*APIFY_SOCIAL_TOOLS, *APIFY_SEARCH_TOOLS], ids=lambda t: t.tool_name)
+def test_each_job_builder_takes_the_tool_parameters_by_keyword(tool: Any) -> None:
+    """Both tools pass their arguments to the builder by name, so a parameter can't bind to the wrong one.
+
+    Without defaults of its own, a builder can't silently use a value that differs from the tool's default.
+    """
+    func = inspect.unwrap(tool)
+    builder = getattr(inspect.getmodule(func), f'_{tool.tool_name.removeprefix("apify_")}_job')
+    parameters = inspect.signature(builder).parameters.values()
+
+    assert [p.name for p in parameters] == list(inspect.signature(func).parameters)
+    assert all(p.kind is inspect.Parameter.KEYWORD_ONLY for p in parameters)
+    assert all(p.default is inspect.Parameter.empty for p in parameters)
+
+
 # --- Errors ---
 
 
@@ -166,6 +181,12 @@ def test_a_missing_token_fails_on_construction(monkeypatch: pytest.MonkeyPatch) 
 
     with pytest.raises(ValueError, match='APIFY_TOKEN'):
         ApifyToolsAsync()
+
+
+@pytest.mark.parametrize('cls', [ApifyTools, ApifyToolsAsync])
+def test_a_missing_apify_client_fails_on_construction(cls: type) -> None:
+    with patch('strands_apify._utils.HAS_APIFY_CLIENT', new=False), pytest.raises(ImportError, match='apify-client'):
+        cls(apify_token=TOKEN)
 
 
 # --- Client and settings ---
