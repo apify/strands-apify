@@ -10,7 +10,7 @@ from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
 import pytest
-from conftest import MOCK_DATASET_ITEMS
+from conftest import MOCK_ACTOR_RUN, MOCK_DATASET_ITEMS
 
 import strands_apify
 from strands_apify import (
@@ -238,6 +238,61 @@ def test_the_context_manager_closes_the_client(mock_apify_client: MagicMock) -> 
         assert apify_tools.tools
 
     mock_apify_client.http_client.close.assert_called_once()
+
+
+def _client() -> MagicMock:
+    client = MagicMock()
+    client.actor.return_value.call.return_value = MOCK_ACTOR_RUN
+    return client
+
+
+def test_an_agent_added_after_the_close_gets_a_new_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One instance shared by agents that come and go, e.g. an agent per request in a web service."""
+    first, second = _client(), _client()
+    with patch('strands_apify._utils.ApifyClient', side_effect=[first, second]) as client_cls:
+        apify_tools = ApifyTools(apify_token=TOKEN, max_total_charge_usd='0.25')
+        apify_tools.add_consumer('agent-1')
+        apify_tools.remove_consumer('agent-1')
+        monkeypatch.setenv('APIFY_TOKEN', 'apify_api_other-account')
+
+        apify_tools.add_consumer('agent-2')
+        _tool(apify_tools, 'apify_run_actor')(actor_id='actor/my-scraper')
+
+    first.http_client.close.assert_called_once()
+    first.actor.assert_not_called()
+    second.actor.assert_called_once_with('actor/my-scraper')
+    assert second.actor.return_value.call.call_args.kwargs['max_total_charge_usd'] == Decimal('0.25')
+    assert client_cls.call_args.args == (TOKEN,)
+
+
+def test_the_new_client_closes_with_the_next_last_consumer() -> None:
+    first, second = _client(), _client()
+    with patch('strands_apify._utils.ApifyClient', side_effect=[first, second]):
+        apify_tools = ApifyTools(apify_token=TOKEN)
+        apify_tools.add_consumer('agent-1')
+        apify_tools.remove_consumer('agent-1')
+        apify_tools.add_consumer('agent-2')
+
+        apify_tools.remove_consumer('agent-2')
+
+    first.http_client.close.assert_called_once()
+    second.http_client.close.assert_called_once()
+
+
+def test_an_agent_after_a_cleaned_up_agent_uses_a_new_client() -> None:
+    from strands import Agent  # noqa: PLC0415
+
+    first, second = _client(), _client()
+    with patch('strands_apify._utils.ApifyClient', side_effect=[first, second]):
+        apify_tools = ApifyTools(apify_token=TOKEN)
+        Agent(tools=[apify_tools], model=MagicMock()).cleanup()
+
+        agent = Agent(tools=[apify_tools], model=MagicMock())
+        result = agent.tool.apify_run_actor(actor_id='actor/my-scraper', record_direct_tool_call=False)
+
+    assert result['status'] == 'success'
+    first.http_client.close.assert_called_once()
+    second.actor.assert_called_once_with('actor/my-scraper')
 
 
 @pytest.mark.usefixtures('apify_client_cls')

@@ -7,7 +7,7 @@ from abc import abstractmethod
 from collections.abc import Sequence
 from decimal import Decimal
 from types import TracebackType
-from typing import Any, Self
+from typing import Any, Generic, Self, TypeVar
 
 from strands import tool
 from strands.tools import ToolProvider
@@ -25,6 +25,8 @@ from ._utils import (
     _ApifyToolClientAsync,
     _check_dependency,
     _error_result,
+    _optional_charge_limit,
+    _resolve_token,
     _tool_context,
     _ToolContext,
 )
@@ -32,6 +34,7 @@ from ._utils import (
 _ModuleTool = DecoratedFunctionTool[..., dict[str, Any]]
 # A tool of an `ApifyTools` or `ApifyToolsAsync` instance. Callable directly, like the module-level tools.
 _BoundTool = DecoratedFunctionTool[..., Any]
+_ClientT = TypeVar('_ClientT', ApifyToolClient, _ApifyToolClientAsync)
 
 _PRESETS: dict[str, Sequence[_ModuleTool]] = {
     'core': APIFY_CORE_TOOLS,
@@ -60,12 +63,32 @@ def _select_tools(tools: str | Sequence[str]) -> list[_ModuleTool]:
     return [by_name[name] for name in tools]
 
 
-class _ApifyToolsBase(ToolProvider):
-    """What `ApifyTools` and `ApifyToolsAsync` share: the tool list and the agents that use it."""
+class _ApifyToolsBase(ToolProvider, Generic[_ClientT]):
+    """What `ApifyTools` and `ApifyToolsAsync` share: the settings, the tool list and the agents that use them."""
 
-    def __init__(self, tools: list[_BoundTool]) -> None:
-        self._tools = tools
+    def __init__(
+        self,
+        apify_token: str | None,
+        *,
+        max_total_charge_usd: Decimal | float | str | None,
+        mark_output_untrusted: bool | None,
+    ) -> None:
+        # Resolved once, so a client reopened for a later agent doesn't read the environment again.
+        self._token = _resolve_token(apify_token)
+        self._max_total_charge_usd = _optional_charge_limit(max_total_charge_usd)
+        self._mark_output_untrusted = mark_output_untrusted
+        self._tools: list[_BoundTool] = []
         self._consumers: set[Any] = set()
+        self._open()
+
+    @abstractmethod
+    def _new_client(self) -> _ClientT:
+        """Create a client with this instance's token and charge limit."""
+
+    def _open(self) -> None:
+        """Create the shared client and the context the tools run with."""
+        self._client = self._new_client()
+        self._context = _ToolContext(client=self._client, mark_output_untrusted=self._mark_output_untrusted)
         self._closed = False
 
     @property
@@ -78,7 +101,13 @@ class _ApifyToolsBase(ToolProvider):
         return self.tools
 
     def add_consumer(self, consumer_id: Any, **kwargs: Any) -> None:  # noqa: ARG002
-        """Register an agent that uses the tools."""
+        """Register an agent that uses the tools, and open a new shared client if the previous one was closed.
+
+        An agent closes the client when it is cleaned up or garbage collected, so an instance shared by agents that
+        come and go, such as one agent per request, needs a new client for the next agent.
+        """
+        if self._closed:
+            self._open()
         self._consumers.add(consumer_id)
 
     def remove_consumer(self, consumer_id: Any, **kwargs: Any) -> None:  # noqa: ARG002
@@ -92,7 +121,7 @@ class _ApifyToolsBase(ToolProvider):
         """Close the shared client. Calling it again does nothing."""
 
 
-class ApifyTools(_ApifyToolsBase):
+class ApifyTools(_ApifyToolsBase[ApifyToolClient]):
     """The Apify tools for a Strands agent, with an explicit token, one shared client and their own settings.
 
     Pass the instance to `Agent(tools=[...])`. The tools have the same names, parameters and descriptions as the
@@ -121,9 +150,13 @@ class ApifyTools(_ApifyToolsBase):
         mark_output_untrusted: bool | None = None,
     ) -> None:
         selected = _select_tools(tools)
-        self._client = ApifyToolClient(apify_token, max_total_charge_usd=max_total_charge_usd)
-        self._context = _ToolContext(client=self._client, mark_output_untrusted=mark_output_untrusted)
-        super().__init__([self._with_context(module_tool) for module_tool in selected])
+        super().__init__(
+            apify_token, max_total_charge_usd=max_total_charge_usd, mark_output_untrusted=mark_output_untrusted
+        )
+        self._tools = [self._with_context(module_tool) for module_tool in selected]
+
+    def _new_client(self) -> ApifyToolClient:
+        return ApifyToolClient(self._token, max_total_charge_usd=self._max_total_charge_usd)
 
     def _with_context(self, module_tool: _ModuleTool) -> _BoundTool:
         """Return a copy of a module-level tool that runs with this instance's client and settings."""
@@ -158,7 +191,7 @@ class ApifyTools(_ApifyToolsBase):
         self.close()
 
 
-class ApifyToolsAsync(_ApifyToolsBase):
+class ApifyToolsAsync(_ApifyToolsBase[_ApifyToolClientAsync]):
     """`ApifyTools` with `async` tools on `ApifyClientAsync`, so a long Actor run doesn't hold a worker thread.
 
     The tools have the same names, parameters, descriptions and results as in `ApifyTools`. Calling one directly
@@ -187,10 +220,14 @@ class ApifyToolsAsync(_ApifyToolsBase):
         mark_output_untrusted: bool | None = None,
     ) -> None:
         selected = _select_tools(tools)
-        self._client = _ApifyToolClientAsync(apify_token, max_total_charge_usd=max_total_charge_usd)
-        self._context = _ToolContext(client=self._client, mark_output_untrusted=mark_output_untrusted)
         self._close_task: asyncio.Task[None] | None = None
-        super().__init__([self._async_twin(module_tool) for module_tool in selected])
+        super().__init__(
+            apify_token, max_total_charge_usd=max_total_charge_usd, mark_output_untrusted=mark_output_untrusted
+        )
+        self._tools = [self._async_twin(module_tool) for module_tool in selected]
+
+    def _new_client(self) -> _ApifyToolClientAsync:
+        return _ApifyToolClientAsync(self._token, max_total_charge_usd=self._max_total_charge_usd)
 
     def _async_twin(self, module_tool: _ModuleTool) -> _BoundTool:
         """Return the async twin of a module-level tool, running with this instance's client and settings."""
@@ -226,12 +263,18 @@ class ApifyToolsAsync(_ApifyToolsBase):
 
         Inside a running event loop, the close is scheduled on that loop; otherwise it runs to completion here.
         """
+        if self._closed:
+            return
+        # Marked closed now and bound to this client, so an agent that registers before a scheduled close runs gets
+        # a new client and the close doesn't touch it.
+        self._closed = True
+        closing = self._client.client.http_client.aclose()
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            asyncio.run(self.aclose())
+            asyncio.run(closing)
         else:
-            self._close_task = loop.create_task(self.aclose())
+            self._close_task = loop.create_task(closing)
 
     async def __aenter__(self) -> Self:
         return self
