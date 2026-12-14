@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from apify_client.errors import ApifyApiError
-from conftest import MOCK_ACTOR_RUN, MOCK_DATASET_ITEMS
+from conftest import MOCK_ACTOR_RUN, MOCK_DATASET_ITEMS, register_during_the_last_close
 
 import strands_apify
 from strands_apify import (
@@ -313,6 +313,22 @@ def test_the_new_client_closes_with_the_next_last_consumer() -> None:
 
     first.http_client.close.assert_called_once()
     second.http_client.close.assert_called_once()
+
+
+def test_an_agent_registering_during_the_last_close_gets_an_open_client() -> None:
+    """One instance, an agent per request: the next request's agent can register while the last one is closing."""
+    first, second = _client(), _client()
+    with patch('strands_apify._utils.ApifyClient', side_effect=[first, second]):
+        apify_tools = ApifyTools(apify_token=TOKEN)
+
+        register_during_the_last_close(apify_tools)
+        _tool(apify_tools, 'apify_run_actor')(actor_id='actor/my-scraper')
+
+    assert apify_tools._consumers == {'agent-b'}
+    assert not apify_tools._closed
+    first.http_client.close.assert_called_once()
+    second.http_client.close.assert_not_called()
+    second.actor.assert_called_once_with('actor/my-scraper')
 
 
 def test_an_agent_after_a_cleaned_up_agent_uses_a_new_client() -> None:

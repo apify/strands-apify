@@ -6,6 +6,8 @@ explicit import. Mock payload constants (``MOCK_ACTOR_RUN`` etc.) are
 imported explicitly by test modules that need them.
 """
 
+import threading
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -97,3 +99,45 @@ def plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
 def mock_apify_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Set required Apify environment variables."""
     monkeypatch.setenv('APIFY_TOKEN', 'apify_api_test-token-12345')
+
+
+class _PausingSet(set):
+    """A consumer set that pauses once, right after it reports being empty, until `resume` is set.
+
+    `remove_consumer` reads the set's size to decide whether the last agent left, so the pause opens the window between
+    that check and the close, where another thread can register an agent.
+    """
+
+    def __init__(self, items: set, *, paused: threading.Event, resume: threading.Event) -> None:
+        super().__init__(items)
+        self._paused = paused
+        self._resume = resume
+
+    def __len__(self) -> int:
+        size = super().__len__()
+        if size == 0 and not self._paused.is_set():
+            self._paused.set()
+            self._resume.wait(5)
+        return size
+
+
+def register_during_the_last_close(apify_tools: Any) -> None:
+    """Remove the only agent on one thread and, while that thread is between its emptiness check and the close,
+    register another agent on a second thread, as overlapping requests of a threaded server can.
+    """
+    apify_tools.add_consumer('agent-a')
+    paused, resume = threading.Event(), threading.Event()
+    apify_tools._consumers = _PausingSet(apify_tools._consumers, paused=paused, resume=resume)
+
+    remover = threading.Thread(target=apify_tools.remove_consumer, args=('agent-a',))
+    remover.start()
+    assert paused.wait(5)
+    adder = threading.Thread(target=apify_tools.add_consumer, args=('agent-b',))
+    adder.start()
+    # Without a lock the registration finishes inside the window; with one it waits for the close.
+    adder.join(0.2)
+    resume.set()
+    remover.join(5)
+    adder.join(5)
+    assert not remover.is_alive()
+    assert not adder.is_alive()

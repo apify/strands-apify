@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import impit
 import pytest
-from conftest import MOCK_ACTOR_RUN, MOCK_DATASET_ITEMS, MOCK_FAILED_RUN
+from conftest import MOCK_ACTOR_RUN, MOCK_DATASET_ITEMS, MOCK_FAILED_RUN, register_during_the_last_close
 
 from strands_apify import APIFY_ALL_TOOLS, APIFY_SEARCH_TOOLS, APIFY_SOCIAL_TOOLS, ApifyTools, ApifyToolsAsync
 
@@ -278,6 +278,22 @@ def test_an_agent_added_after_the_close_gets_a_new_client() -> None:
     first.actor.assert_not_called()
     second.actor.assert_called_once_with('actor/my-scraper')
     assert second.actor.return_value.call.call_args.kwargs['max_total_charge_usd'] == Decimal('0.25')
+
+
+def test_an_agent_registering_during_the_last_close_gets_an_open_client() -> None:
+    first, second = _async_client(), _async_client()
+    with patch('strands_apify._utils.ApifyClientAsync', side_effect=[first, second]):
+        apify_tools = ApifyToolsAsync(apify_token=TOKEN)
+
+        register_during_the_last_close(apify_tools)
+        result = asyncio.run(_tool(apify_tools, 'apify_run_actor')(actor_id='actor/my-scraper'))
+
+    assert result['status'] == 'success'
+    assert apify_tools._consumers == {'agent-b'}
+    assert not apify_tools._closed
+    first.http_client.aclose.assert_awaited_once()
+    second.http_client.aclose.assert_not_awaited()
+    second.actor.assert_called_once_with('actor/my-scraper')
 
 
 def test_a_scheduled_close_closes_the_old_client_not_the_reopened_one() -> None:

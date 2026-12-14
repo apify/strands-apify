@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import inspect
+import threading
 from abc import abstractmethod
 from collections.abc import Sequence
 from decimal import Decimal
@@ -81,6 +82,9 @@ class _ApifyToolsBase(ToolProvider, Generic[_ClientT]):
         self._mark_output_untrusted = mark_output_untrusted
         self._tools: list[_BoundTool] = []
         self._consumers: set[Any] = set()
+        # Agents register and are cleaned up on different threads, e.g. an agent per request in a threaded server, so
+        # the consumer set and the open or closed client change together under this lock.
+        self._lock = threading.Lock()
         self._open()
 
     @abstractmethod
@@ -108,19 +112,40 @@ class _ApifyToolsBase(ToolProvider, Generic[_ClientT]):
         An agent closes the client when it is cleaned up or garbage collected, so an instance shared by agents that
         come and go, such as one agent per request, needs a new client for the next agent.
         """
-        if self._closed:
-            self._open()
-        self._consumers.add(consumer_id)
+        with self._lock:
+            if self._closed:
+                self._open()
+            self._consumers.add(consumer_id)
 
     def remove_consumer(self, consumer_id: Any, **kwargs: Any) -> None:  # noqa: ARG002
         """Unregister an agent, and close the shared client when no agent uses the tools any more."""
-        self._consumers.discard(consumer_id)
-        if not self._consumers:
-            self.close()
+        with self._lock:
+            self._consumers.discard(consumer_id)
+            client = None if self._consumers else self._detach()
+        if client is not None:
+            self._close_client(client)
 
-    @abstractmethod
     def close(self) -> None:
         """Close the shared client. Calling it again does nothing."""
+        with self._lock:
+            client = self._detach()
+        if client is not None:
+            self._close_client(client)
+
+    def _detach(self) -> _ClientT | None:
+        """Mark the instance closed and return the client to close, or `None` if it is already closed.
+
+        Call it with the lock held. The client is closed after the lock is released, so a slow close doesn't block an
+        agent that registers meanwhile; that agent gets a new client.
+        """
+        if self._closed:
+            return None
+        self._closed = True
+        return self._client
+
+    @abstractmethod
+    def _close_client(self, client: _ClientT) -> None:
+        """Close a client that `_detach` returned."""
 
 
 class ApifyTools(_ApifyToolsBase[ApifyToolClient]):
@@ -177,11 +202,8 @@ class ApifyTools(_ApifyToolsBase[ApifyToolClient]):
 
         return tool(run_with_context)
 
-    def close(self) -> None:
-        """Close the shared client. Calling it again does nothing."""
-        if not self._closed:
-            self._closed = True
-            self._client.client.http_client.close()
+    def _close_client(self, client: ApifyToolClient) -> None:
+        client.client.http_client.close()
 
     def __enter__(self) -> Self:
         return self
@@ -258,9 +280,10 @@ class ApifyToolsAsync(_ApifyToolsBase[_ApifyToolClientAsync]):
 
     async def aclose(self) -> None:
         """Close the shared client. Calling it again does nothing."""
-        if not self._closed:
-            self._closed = True
-            await self._client.client.http_client.aclose()
+        with self._lock:
+            client = self._detach()
+        if client is not None:
+            await client.client.http_client.aclose()
 
     def close(self) -> None:
         """Close the shared client from sync code, as `agent.cleanup()` does.
@@ -268,12 +291,11 @@ class ApifyToolsAsync(_ApifyToolsBase[_ApifyToolClientAsync]):
         Inside a running event loop, the close is scheduled on that loop and may not finish before the loop ends;
         otherwise it runs to completion here in a new event loop. In async code, use `await aclose()` instead.
         """
-        if self._closed:
-            return
-        # Marked closed now and bound to this client, so an agent that registers before a scheduled close runs gets
-        # a new client and the close doesn't touch it.
-        self._closed = True
-        closing = self._client.client.http_client.aclose()
+        super().close()
+
+    def _close_client(self, client: _ApifyToolClientAsync) -> None:
+        # Bound to the detached client, so a scheduled close doesn't touch a client opened for a later agent.
+        closing = client.client.http_client.aclose()
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
