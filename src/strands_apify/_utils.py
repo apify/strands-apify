@@ -5,11 +5,13 @@ import logging
 import os
 import re
 import secrets
+import sys
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
+from importlib.metadata import version
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
 
@@ -69,6 +71,12 @@ except ImportError:
 
 TRACKING_HEADER = {'x-apify-integration-platform': 'strands-agents'}
 USER_AGENT_SUFFIX = 'Origin/strands'
+# The User-Agent of Web Fetch requests, which bypass ApifyClient. Same shape as apify-client's, with the same marker.
+_WEB_FETCH_USER_AGENT = (
+    f'strands-apify/{version("strands-apify")} '
+    f'({sys.platform}; Python/{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}); '
+    f'{USER_AGENT_SUFFIX}'
+)
 ERROR_PANEL_TITLE = '[bold red]Apify Error[/bold red]'
 DEFAULT_TIMEOUT_SECS = 300
 DEFAULT_DATASET_ITEMS_LIMIT = 100
@@ -430,11 +438,12 @@ def _web_fetch_request(
 
 def _web_fetch_headers(token: str | None) -> dict[str, str]:
     """Return the headers of a Web Fetch request."""
-    # Requests in standby mode bypass ApifyClient, so the tracking header has to be sent here explicitly.
+    # Requests in standby mode bypass ApifyClient, so the tracking header and the User-Agent marker are sent here.
     return {
         **TRACKING_HEADER,
         'Authorization': f'Bearer {token}',
         'Content-Type': 'application/json',
+        'User-Agent': _WEB_FETCH_USER_AGENT,
     }
 
 

@@ -2,10 +2,11 @@
 
 import io
 import json
+import re
 from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import impit
 import pytest
@@ -537,7 +538,12 @@ def test_web_fetch_success(mock_impit_client: MagicMock) -> None:
         **TRACKING_HEADER,
         'Authorization': 'Bearer apify_api_test-token-12345',
         'Content-Type': 'application/json',
+        'User-Agent': ANY,
     }
+    # Standby requests bypass ApifyClient, so the `Origin/strands` marker is added here, like the tracking header.
+    assert re.fullmatch(
+        r'strands-apify/\S+ \(\w+; Python/\d+\.\d+\.\d+\); Origin/strands', post_kwargs['headers']['User-Agent']
+    )
     mock_impit_client.assert_called_once_with(timeout=180)
     mock_impit_client.return_value.__exit__.assert_called_once()
 
