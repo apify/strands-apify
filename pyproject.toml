@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "strands-apify"
 version = "0.3.0"
-description = "Apify web scraping, social media, search and automation tools for Strands Agents SDK"
+description = "Apify integration for Strands Agents: tools that run Apify Actors to scrape websites, search engines, social media and e-commerce sites."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
@@ -13,26 +13,30 @@ license-files = ["LICENSE", "NOTICE"]
 authors = [
     {name = "Apify", email = "support@apify.com"}
 ]
-keywords = ["strands", "agents", "ai", "tool", "apify", "web-scraping", "automation", "social-media", "scraping"]
+keywords = ["agents", "ai", "apify", "automation", "crawler", "llm", "scraper", "scraping", "social-media", "strands", "strands-agents", "tools", "web-scraping"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
 ]
 dependencies = [
-    "strands-agents>=1.0.0",
-    "apify-client>=3.3.0,<4.0.0",
-    "impit>=0.14.0,<1.0.0",
+    "strands-agents>=1.24.0,<2.0.0",
+    "apify-client>=3.4.0,<4.0.0",
+    "impit>=0.15.1,<1.0.0",
     "rich>=13.0.0",
 ]
 
 [project.urls]
 "Homepage" = "https://apify.com"
+"Documentation" = "https://docs.apify.com/integrations/strands-agents"
 "Source" = "https://github.com/apify/strands-apify"
 "Release Notes" = "https://github.com/apify/strands-apify/releases"
 "Issue Tracker" = "https://github.com/apify/strands-apify/issues"
@@ -40,13 +44,13 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "poethepoet<1.0.0",
+    "poethepoet>=0.49.0,<1.0.0",
     "pytest>=8.0.0,<9.0.0",
     "pytest-asyncio>=0.25.0,<1.0.0",
-    "pytest-cov<8.0.0",
+    "pytest-cov>=7.1.0,<8.0.0",
     "ruff~=0.17.0",
     "ty~=0.0.0",
-    "typos<2.0.0",
+    "typos>=1.52.2,<2.0.0",
 ]
 
 [tool.uv.build-backend]
@@ -56,6 +60,7 @@ source-include = [
     "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
+    "UPGRADING.md",
     "llms.txt",
 ]
 
@@ -114,7 +119,7 @@ indent-style = "space"
 "**/__init__.py" = [
     "F401", # Unused imports
 ]
-"src/strands_apify/{core,search_crawling,social_media}.py" = [
+"src/strands_apify/_{core,search_crawling,social_media}.py" = [
     "TRY301", # Tools validate inside the `try`, so every failure reaches the one `_error_result` handler
 ]
 "**/{tests}/*" = [

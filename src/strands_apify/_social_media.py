@@ -17,14 +17,18 @@ from urllib.parse import urlparse
 
 from strands import tool
 
-from .utils import (
+from ._utils import (
     DEFAULT_DATASET_ITEMS_LIMIT,
     DEFAULT_TIMEOUT_SECS,
-    ApifyToolClient,
+    _ActorJob,
+    _async_actor_job_tool,
+    _AsyncToolImpl,
     _check_dependency,
     _clamp_items,
     _error_result,
+    _run_actor_job,
     _success_result,
+    _tool_client,
     _validate_url,
     _validate_urls,
 )
@@ -72,33 +76,66 @@ def _extract_linkedin_username(profile_url: str) -> str:
     return profile_url
 
 
-def _social_media_result(
-    *,
-    actor_name: str,
-    client: ApifyToolClient,
-    run_input: dict[str, Any],
-    actor_id: str,
-    timeout_secs: int,
-    results_limit: int,
-) -> dict[str, Any]:
-    """Shared execution logic for social media scraper tools."""
-    result = client.run_actor_and_get_dataset(
-        actor_id=actor_id,
-        run_input=run_input,
-        timeout_secs=timeout_secs,
-        dataset_items_limit=results_limit,
-    )
+def _social_media_success(job: _ActorJob, result: dict[str, Any]) -> dict[str, Any]:
+    """Return the tool result of a finished social media scraper run."""
     return _success_result(
         text=json.dumps(result, indent=2, default=str),
-        untrusted_source=f'apify:{actor_id}',
+        untrusted_source=f'apify:{job.actor_id}',
         panel_body=(
-            f'[green]{actor_name} completed[/green]\n'
-            f'Actor: {actor_id}\n'
+            f'[green]{job.actor_name} completed[/green]\n'
+            f'Actor: {job.actor_id}\n'
             f'Run ID: {result["run_id"]}\n'
             f'Status: {result["status"]}\n'
             f'Items returned: {len(result["items"])}'
         ),
-        panel_title=f'Apify: {actor_name}',
+        panel_title=f'Apify: {job.actor_name}',
+    )
+
+
+def _instagram_scraper_job(
+    *,
+    search_query: str | None,
+    urls: list[str] | None,
+    results_type: str,
+    results_limit: int,
+    search_type: str,
+    search_limit: int,
+    timeout_secs: int,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    search_limit = _clamp_items(search_limit)
+    if not search_query and not urls:
+        raise ValueError(_MISSING_SEARCH_OR_URLS)
+    if results_type not in VALID_INSTAGRAM_RESULTS_TYPES:
+        raise ValueError(
+            f"Invalid results_type '{results_type}'. Must be one of: {', '.join(VALID_INSTAGRAM_RESULTS_TYPES)}."
+        )
+    if search_type not in VALID_INSTAGRAM_SEARCH_TYPES:
+        raise ValueError(
+            f"Invalid search_type '{search_type}'. Must be one of: {', '.join(VALID_INSTAGRAM_SEARCH_TYPES)}."
+        )
+    if urls is not None:
+        _validate_urls(urls, 'urls')
+
+    run_input: dict[str, Any] = {
+        'resultsType': results_type,
+        'resultsLimit': results_limit,
+    }
+
+    if urls:
+        run_input['directUrls'] = urls
+    elif search_query and _looks_like_instagram_url(search_query):
+        run_input['directUrls'] = [search_query]
+    else:
+        run_input['search'] = search_query
+        run_input['searchType'] = search_type
+        run_input['searchLimit'] = search_limit
+    return _ActorJob(
+        actor_name='Instagram Scraper',
+        run_input=run_input,
+        actor_id=INSTAGRAM_SCRAPER,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
     )
 
 
@@ -137,46 +174,39 @@ def apify_instagram_scraper(  # noqa: PLR0917
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        search_limit = _clamp_items(search_limit)
-        if not search_query and not urls:
-            raise ValueError(_MISSING_SEARCH_OR_URLS)
-        if results_type not in VALID_INSTAGRAM_RESULTS_TYPES:
-            raise ValueError(
-                f"Invalid results_type '{results_type}'. Must be one of: {', '.join(VALID_INSTAGRAM_RESULTS_TYPES)}."
-            )
-        if search_type not in VALID_INSTAGRAM_SEARCH_TYPES:
-            raise ValueError(
-                f"Invalid search_type '{search_type}'. Must be one of: {', '.join(VALID_INSTAGRAM_SEARCH_TYPES)}."
-            )
-        if urls is not None:
-            _validate_urls(urls, 'urls')
-
-        client = ApifyToolClient()
-        run_input: dict[str, Any] = {
-            'resultsType': results_type,
-            'resultsLimit': results_limit,
-        }
-
-        if urls:
-            run_input['directUrls'] = urls
-        elif search_query and _looks_like_instagram_url(search_query):
-            run_input['directUrls'] = [search_query]
-        else:
-            run_input['search'] = search_query
-            run_input['searchType'] = search_type
-            run_input['searchLimit'] = search_limit
-
-        return _social_media_result(
-            actor_name='Instagram Scraper',
-            client=client,
-            run_input=run_input,
-            actor_id=INSTAGRAM_SCRAPER,
-            timeout_secs=timeout_secs,
+        job = _instagram_scraper_job(
+            search_query=search_query,
+            urls=urls,
+            results_type=results_type,
             results_limit=results_limit,
+            search_type=search_type,
+            search_limit=search_limit,
+            timeout_secs=timeout_secs,
         )
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_instagram_scraper')
+
+
+def _linkedin_profile_posts_job(
+    *,
+    profile_url: str,
+    results_limit: int,
+    timeout_secs: int,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    username = _extract_linkedin_username(profile_url)
+    run_input: dict[str, Any] = {
+        'username': username,
+        'limit': min(results_limit, LINKEDIN_POSTS_MAX_RESULTS),
+    }
+    return _ActorJob(
+        actor_name='LinkedIn Profile Posts',
+        run_input=run_input,
+        actor_id=LINKEDIN_PROFILE_POSTS,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
+    )
 
 
 @tool
@@ -201,23 +231,48 @@ def apify_linkedin_profile_posts(
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        client = ApifyToolClient()
-        username = _extract_linkedin_username(profile_url)
-        run_input: dict[str, Any] = {
-            'username': username,
-            'limit': min(results_limit, LINKEDIN_POSTS_MAX_RESULTS),
-        }
-        return _social_media_result(
-            actor_name='LinkedIn Profile Posts',
-            client=client,
-            run_input=run_input,
-            actor_id=LINKEDIN_PROFILE_POSTS,
-            timeout_secs=timeout_secs,
+        job = _linkedin_profile_posts_job(
+            profile_url=profile_url,
             results_limit=results_limit,
+            timeout_secs=timeout_secs,
         )
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_linkedin_profile_posts')
+
+
+def _linkedin_profile_search_job(
+    *,
+    search_query: str,
+    results_limit: int,
+    locations: list[str] | None,
+    current_job_titles: list[str] | None,
+    profile_scraper_mode: str,
+    timeout_secs: int,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    if profile_scraper_mode not in VALID_LINKEDIN_SCRAPER_MODES:
+        raise ValueError(
+            f"Invalid profile_scraper_mode '{profile_scraper_mode}'. "
+            f'Must be one of: {", ".join(VALID_LINKEDIN_SCRAPER_MODES)}.'
+        )
+
+    run_input: dict[str, Any] = {
+        'searchQuery': search_query,
+        'maxItems': results_limit,
+        'profileScraperMode': profile_scraper_mode,
+    }
+    if locations is not None:
+        run_input['locations'] = locations
+    if current_job_titles is not None:
+        run_input['currentJobTitles'] = current_job_titles
+    return _ActorJob(
+        actor_name='LinkedIn Profile Search',
+        run_input=run_input,
+        actor_id=LINKEDIN_PROFILE_SEARCH,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
+    )
 
 
 @tool
@@ -255,34 +310,37 @@ def apify_linkedin_profile_search(  # noqa: PLR0917
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        if profile_scraper_mode not in VALID_LINKEDIN_SCRAPER_MODES:
-            raise ValueError(
-                f"Invalid profile_scraper_mode '{profile_scraper_mode}'. "
-                f'Must be one of: {", ".join(VALID_LINKEDIN_SCRAPER_MODES)}.'
-            )
-
-        client = ApifyToolClient()
-        run_input: dict[str, Any] = {
-            'searchQuery': search_query,
-            'maxItems': results_limit,
-            'profileScraperMode': profile_scraper_mode,
-        }
-        if locations is not None:
-            run_input['locations'] = locations
-        if current_job_titles is not None:
-            run_input['currentJobTitles'] = current_job_titles
-
-        return _social_media_result(
-            actor_name='LinkedIn Profile Search',
-            client=client,
-            run_input=run_input,
-            actor_id=LINKEDIN_PROFILE_SEARCH,
-            timeout_secs=timeout_secs,
+        job = _linkedin_profile_search_job(
+            search_query=search_query,
             results_limit=results_limit,
+            locations=locations,
+            current_job_titles=current_job_titles,
+            profile_scraper_mode=profile_scraper_mode,
+            timeout_secs=timeout_secs,
         )
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_linkedin_profile_search')
+
+
+def _linkedin_profile_detail_job(
+    *,
+    profile_url: str,
+    include_email: bool,
+    timeout_secs: int,
+) -> _ActorJob:
+    username = _extract_linkedin_username(profile_url)
+    run_input: dict[str, Any] = {
+        'username': username,
+        'includeEmail': include_email,
+    }
+    return _ActorJob(
+        actor_name='LinkedIn Profile Detail',
+        run_input=run_input,
+        actor_id=LINKEDIN_PROFILE_DETAIL,
+        timeout_secs=timeout_secs,
+        results_limit=DEFAULT_DATASET_ITEMS_LIMIT,
+    )
 
 
 @tool
@@ -310,22 +368,54 @@ def apify_linkedin_profile_detail(
     """
     try:
         _check_dependency()
-        client = ApifyToolClient()
-        username = _extract_linkedin_username(profile_url)
-        run_input: dict[str, Any] = {
-            'username': username,
-            'includeEmail': include_email,
-        }
-        return _social_media_result(
-            actor_name='LinkedIn Profile Detail',
-            client=client,
-            run_input=run_input,
-            actor_id=LINKEDIN_PROFILE_DETAIL,
+        job = _linkedin_profile_detail_job(
+            profile_url=profile_url,
+            include_email=include_email,
             timeout_secs=timeout_secs,
-            results_limit=DEFAULT_DATASET_ITEMS_LIMIT,
         )
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_linkedin_profile_detail')
+
+
+def _twitter_scraper_job(
+    *,
+    search_query: str | None,
+    urls: list[str] | None,
+    twitter_handles: list[str] | None,
+    results_limit: int,
+    sort: str,
+    tweet_language: str | None,
+    timeout_secs: int,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    if not search_query and not urls and not twitter_handles:
+        raise ValueError("Provide at least one of 'search_query', 'urls', or 'twitter_handles'.")
+    if sort not in VALID_TWITTER_SORT_OPTIONS:
+        raise ValueError(f"Invalid sort '{sort}'. Must be one of: {', '.join(VALID_TWITTER_SORT_OPTIONS)}.")
+    if urls is not None:
+        _validate_urls(urls, 'urls')
+
+    run_input: dict[str, Any] = {
+        'maxItems': results_limit,
+        'sort': sort,
+    }
+
+    if search_query:
+        run_input['searchTerms'] = [search_query]
+    if urls:
+        run_input['startUrls'] = urls
+    if twitter_handles:
+        run_input['twitterHandles'] = twitter_handles
+    if tweet_language is not None:
+        run_input['tweetLanguage'] = tweet_language
+    return _ActorJob(
+        actor_name='Twitter Scraper',
+        run_input=run_input,
+        actor_id=TWITTER_SCRAPER,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
+    )
 
 
 @tool
@@ -364,39 +454,52 @@ def apify_twitter_scraper(  # noqa: PLR0917
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        if not search_query and not urls and not twitter_handles:
-            raise ValueError("Provide at least one of 'search_query', 'urls', or 'twitter_handles'.")
-        if sort not in VALID_TWITTER_SORT_OPTIONS:
-            raise ValueError(f"Invalid sort '{sort}'. Must be one of: {', '.join(VALID_TWITTER_SORT_OPTIONS)}.")
-        if urls is not None:
-            _validate_urls(urls, 'urls')
-
-        client = ApifyToolClient()
-        run_input: dict[str, Any] = {
-            'maxItems': results_limit,
-            'sort': sort,
-        }
-
-        if search_query:
-            run_input['searchTerms'] = [search_query]
-        if urls:
-            run_input['startUrls'] = urls
-        if twitter_handles:
-            run_input['twitterHandles'] = twitter_handles
-        if tweet_language is not None:
-            run_input['tweetLanguage'] = tweet_language
-
-        return _social_media_result(
-            actor_name='Twitter Scraper',
-            client=client,
-            run_input=run_input,
-            actor_id=TWITTER_SCRAPER,
-            timeout_secs=timeout_secs,
+        job = _twitter_scraper_job(
+            search_query=search_query,
+            urls=urls,
+            twitter_handles=twitter_handles,
             results_limit=results_limit,
+            sort=sort,
+            tweet_language=tweet_language,
+            timeout_secs=timeout_secs,
         )
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_twitter_scraper')
+
+
+def _tiktok_scraper_job(
+    *,
+    search_query: str | None,
+    hashtags: list[str] | None,
+    profiles: list[str] | None,
+    urls: list[str] | None,
+    results_limit: int,
+    timeout_secs: int,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    if not search_query and not hashtags and not profiles and not urls:
+        raise ValueError("Provide at least one of 'search_query', 'hashtags', 'profiles', or 'urls'.")
+    if urls is not None:
+        _validate_urls(urls, 'urls')
+
+    run_input: dict[str, Any] = {'resultsPerPage': results_limit}
+
+    if search_query:
+        run_input['searchQueries'] = [search_query]
+    if hashtags:
+        run_input['hashtags'] = hashtags
+    if profiles:
+        run_input['profiles'] = profiles
+    if urls:
+        run_input['postURLs'] = urls
+    return _ActorJob(
+        actor_name='TikTok Scraper',
+        run_input=run_input,
+        actor_id=TIKTOK_SCRAPER,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
+    )
 
 
 @tool
@@ -433,34 +536,41 @@ def apify_tiktok_scraper(  # noqa: PLR0917
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        if not search_query and not hashtags and not profiles and not urls:
-            raise ValueError("Provide at least one of 'search_query', 'hashtags', 'profiles', or 'urls'.")
-        if urls is not None:
-            _validate_urls(urls, 'urls')
-
-        client = ApifyToolClient()
-        run_input: dict[str, Any] = {'resultsPerPage': results_limit}
-
-        if search_query:
-            run_input['searchQueries'] = [search_query]
-        if hashtags:
-            run_input['hashtags'] = hashtags
-        if profiles:
-            run_input['profiles'] = profiles
-        if urls:
-            run_input['postURLs'] = urls
-
-        return _social_media_result(
-            actor_name='TikTok Scraper',
-            client=client,
-            run_input=run_input,
-            actor_id=TIKTOK_SCRAPER,
-            timeout_secs=timeout_secs,
+        job = _tiktok_scraper_job(
+            search_query=search_query,
+            hashtags=hashtags,
+            profiles=profiles,
+            urls=urls,
             results_limit=results_limit,
+            timeout_secs=timeout_secs,
         )
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_tiktok_scraper')
+
+
+def _facebook_posts_scraper_job(
+    *,
+    page_url: str,
+    results_limit: int,
+    only_posts_newer_than: str | None,
+    timeout_secs: int,
+) -> _ActorJob:
+    results_limit = _clamp_items(results_limit)
+    _validate_url(page_url)
+    run_input: dict[str, Any] = {
+        'startUrls': [{'url': page_url}],
+        'resultsLimit': results_limit,
+    }
+    if only_posts_newer_than is not None:
+        run_input['onlyPostsNewerThan'] = only_posts_newer_than
+    return _ActorJob(
+        actor_name='Facebook Posts Scraper',
+        run_input=run_input,
+        actor_id=FACEBOOK_POSTS_SCRAPER,
+        timeout_secs=timeout_secs,
+        results_limit=results_limit,
+    )
 
 
 @tool
@@ -489,24 +599,13 @@ def apify_facebook_posts_scraper(
     """
     try:
         _check_dependency()
-        results_limit = _clamp_items(results_limit)
-        _validate_url(page_url)
-        client = ApifyToolClient()
-        run_input: dict[str, Any] = {
-            'startUrls': [{'url': page_url}],
-            'resultsLimit': results_limit,
-        }
-        if only_posts_newer_than is not None:
-            run_input['onlyPostsNewerThan'] = only_posts_newer_than
-
-        return _social_media_result(
-            actor_name='Facebook Posts Scraper',
-            client=client,
-            run_input=run_input,
-            actor_id=FACEBOOK_POSTS_SCRAPER,
-            timeout_secs=timeout_secs,
+        job = _facebook_posts_scraper_job(
+            page_url=page_url,
             results_limit=results_limit,
+            only_posts_newer_than=only_posts_newer_than,
+            timeout_secs=timeout_secs,
         )
+        return _social_media_success(job, _run_actor_job(_tool_client(), job))
     except Exception as e:
         return _error_result(e, 'apify_facebook_posts_scraper')
 
@@ -520,3 +619,14 @@ APIFY_SOCIAL_TOOLS = [
     apify_tiktok_scraper,
     apify_facebook_posts_scraper,
 ]
+
+# The async bodies of the tools, for `ApifyToolsAsync`.
+_ASYNC_TOOL_IMPLS: dict[str, _AsyncToolImpl] = {
+    'apify_instagram_scraper': _async_actor_job_tool(_instagram_scraper_job, _social_media_success),
+    'apify_linkedin_profile_posts': _async_actor_job_tool(_linkedin_profile_posts_job, _social_media_success),
+    'apify_linkedin_profile_search': _async_actor_job_tool(_linkedin_profile_search_job, _social_media_success),
+    'apify_linkedin_profile_detail': _async_actor_job_tool(_linkedin_profile_detail_job, _social_media_success),
+    'apify_twitter_scraper': _async_actor_job_tool(_twitter_scraper_job, _social_media_success),
+    'apify_tiktok_scraper': _async_actor_job_tool(_tiktok_scraper_job, _social_media_success),
+    'apify_facebook_posts_scraper': _async_actor_job_tool(_facebook_posts_scraper_job, _social_media_success),
+}

@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from conftest import MOCK_FAILED_RUN
 
-from strands_apify.social_media import (
+from strands_apify._social_media import (
     _extract_linkedin_username,
     _looks_like_instagram_url,
     apify_facebook_posts_scraper,
@@ -17,7 +17,7 @@ from strands_apify.social_media import (
     apify_tiktok_scraper,
     apify_twitter_scraper,
 )
-from strands_apify.utils import MAX_ITEMS
+from strands_apify._utils import MAX_ITEMS
 
 # --- _extract_linkedin_username ---
 
@@ -50,7 +50,7 @@ def test_extract_linkedin_username_non_profile_url() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_instagram_scraper_search_success(mock_apify_client: MagicMock) -> None:
     """Instagram scraper with search query maps to 'search' field with resultsType and searchLimit."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_instagram_scraper(search_query='apify', results_limit=10, search_type='user')
 
     assert result['status'] == 'success'
@@ -68,7 +68,7 @@ def test_instagram_scraper_search_success(mock_apify_client: MagicMock) -> None:
 def test_instagram_scraper_with_urls(mock_apify_client: MagicMock) -> None:
     """Instagram scraper with explicit URLs maps to 'directUrls'."""
     urls = ['https://www.instagram.com/apify/']
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_instagram_scraper(urls=urls, results_limit=5)
 
     assert result['status'] == 'success'
@@ -82,7 +82,7 @@ def test_instagram_scraper_with_urls(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_instagram_scraper_results_type(mock_apify_client: MagicMock) -> None:
     """Instagram scraper passes results_type to Actor input."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_instagram_scraper(search_query='apify', results_type='comments')
 
     assert result['status'] == 'success'
@@ -111,7 +111,7 @@ def test_instagram_scraper_invalid_search_type() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_instagram_scraper_url_in_search_query(mock_apify_client: MagicMock) -> None:
     """Instagram scraper routes URL-like search_query to 'directUrls'."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_instagram_scraper(search_query='https://www.instagram.com/apify/')
 
     assert result['status'] == 'success'
@@ -156,7 +156,7 @@ def test_looks_like_instagram_url_false(value: str) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_instagram_scraper_search_query_with_instagram_substring(mock_apify_client: MagicMock) -> None:
     """A search_query that merely contains 'instagram.com' is treated as a search, not a URL."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_instagram_scraper(search_query='why-instagram.com-matters')
 
     assert result['status'] == 'success'
@@ -180,7 +180,7 @@ def test_instagram_scraper_missing_params() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_linkedin_profile_posts_success(mock_apify_client: MagicMock) -> None:
     """LinkedIn profile posts maps profile URL to username and results_limit to limit."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_linkedin_profile_posts(
             profile_url='https://www.linkedin.com/in/neal-mohan',
             results_limit=15,
@@ -197,7 +197,7 @@ def test_linkedin_profile_posts_success(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_linkedin_profile_posts_caps_limit(mock_apify_client: MagicMock) -> None:
     """LinkedIn profile posts caps the limit at 100 per Actor constraint."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_linkedin_profile_posts(profile_url='neal-mohan', results_limit=200)
 
     call_kwargs = mock_apify_client.actor.return_value.call.call_args.kwargs
@@ -210,7 +210,7 @@ def test_linkedin_profile_posts_caps_limit(mock_apify_client: MagicMock) -> None
 @pytest.mark.usefixtures('mock_apify_env')
 def test_linkedin_profile_search_success(mock_apify_client: MagicMock) -> None:
     """LinkedIn profile search maps search_query to searchQuery and results_limit to maxItems."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_linkedin_profile_search(search_query='software engineer SF', results_limit=25)
 
     assert result['status'] == 'success'
@@ -227,7 +227,7 @@ def test_linkedin_profile_search_success(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_linkedin_profile_search_with_filters(mock_apify_client: MagicMock) -> None:
     """LinkedIn profile search passes locations and job title filters."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_linkedin_profile_search(
             search_query='engineer',
             locations=['San Francisco', 'New York'],
@@ -257,7 +257,7 @@ def test_linkedin_profile_search_invalid_mode() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_linkedin_profile_detail_success(mock_apify_client: MagicMock) -> None:
     """LinkedIn profile detail maps profile URL to username field."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_linkedin_profile_detail(profile_url='https://www.linkedin.com/in/neal-mohan')
 
     assert result['status'] == 'success'
@@ -271,7 +271,7 @@ def test_linkedin_profile_detail_success(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_linkedin_profile_detail_bare_username(mock_apify_client: MagicMock) -> None:
     """LinkedIn profile detail accepts a bare username."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_linkedin_profile_detail(profile_url='neal-mohan')
 
     assert result['status'] == 'success'
@@ -282,7 +282,7 @@ def test_linkedin_profile_detail_bare_username(mock_apify_client: MagicMock) -> 
 @pytest.mark.usefixtures('mock_apify_env')
 def test_linkedin_profile_detail_include_email(mock_apify_client: MagicMock) -> None:
     """LinkedIn profile detail passes includeEmail when requested."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_linkedin_profile_detail(profile_url='neal-mohan', include_email=True)
 
     assert result['status'] == 'success'
@@ -296,7 +296,7 @@ def test_linkedin_profile_detail_include_email(mock_apify_client: MagicMock) -> 
 @pytest.mark.usefixtures('mock_apify_env')
 def test_twitter_scraper_search_success(mock_apify_client: MagicMock) -> None:
     """Twitter scraper maps search_query to searchTerms array with sort and maxItems."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_twitter_scraper(search_query='from:NASA', results_limit=30)
 
     assert result['status'] == 'success'
@@ -313,7 +313,7 @@ def test_twitter_scraper_search_success(mock_apify_client: MagicMock) -> None:
 def test_twitter_scraper_with_urls(mock_apify_client: MagicMock) -> None:
     """Twitter scraper maps urls to startUrls as objects."""
     tweet_urls = ['https://x.com/elonmusk/status/1728108619189874825']
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_twitter_scraper(urls=tweet_urls)
 
     assert result['status'] == 'success'
@@ -324,7 +324,7 @@ def test_twitter_scraper_with_urls(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_twitter_scraper_with_handles(mock_apify_client: MagicMock) -> None:
     """Twitter scraper passes twitterHandles when provided."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_twitter_scraper(twitter_handles=['NASA', 'elonmusk'])
 
     assert result['status'] == 'success'
@@ -335,7 +335,7 @@ def test_twitter_scraper_with_handles(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_twitter_scraper_sort_and_language(mock_apify_client: MagicMock) -> None:
     """Twitter scraper passes sort and tweet_language parameters."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_twitter_scraper(search_query='AI', sort='Top', tweet_language='en')
 
     assert result['status'] == 'success'
@@ -368,7 +368,7 @@ def test_twitter_scraper_missing_params() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_tiktok_scraper_search_success(mock_apify_client: MagicMock) -> None:
     """TikTok scraper maps search_query to searchQueries and results_limit to resultsPerPage."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_tiktok_scraper(search_query='cooking', results_limit=15)
 
     assert result['status'] == 'success'
@@ -383,7 +383,7 @@ def test_tiktok_scraper_search_success(mock_apify_client: MagicMock) -> None:
 def test_tiktok_scraper_with_urls(mock_apify_client: MagicMock) -> None:
     """TikTok scraper maps urls to postURLs."""
     post_urls = ['https://www.tiktok.com/@user/video/123']
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_tiktok_scraper(urls=post_urls)
 
     assert result['status'] == 'success'
@@ -394,7 +394,7 @@ def test_tiktok_scraper_with_urls(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_tiktok_scraper_with_hashtags(mock_apify_client: MagicMock) -> None:
     """TikTok scraper passes hashtags to the dedicated hashtags input."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_tiktok_scraper(hashtags=['fyp', 'cooking'])
 
     assert result['status'] == 'success'
@@ -406,7 +406,7 @@ def test_tiktok_scraper_with_hashtags(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_tiktok_scraper_with_profiles(mock_apify_client: MagicMock) -> None:
     """TikTok scraper passes profiles to the dedicated profiles input."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_tiktok_scraper(profiles=['charlidamelio', 'khaby.lame'])
 
     assert result['status'] == 'success'
@@ -430,7 +430,7 @@ def test_tiktok_scraper_missing_params() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_facebook_posts_scraper_success(mock_apify_client: MagicMock) -> None:
     """Facebook posts scraper maps page_url to startUrls and results_limit to resultsLimit."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_facebook_posts_scraper(
             page_url='https://www.facebook.com/apify',
             results_limit=10,
@@ -448,7 +448,7 @@ def test_facebook_posts_scraper_success(mock_apify_client: MagicMock) -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_facebook_posts_scraper_with_date_filter(mock_apify_client: MagicMock) -> None:
     """Facebook posts scraper passes onlyPostsNewerThan when provided."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_facebook_posts_scraper(
             page_url='https://www.facebook.com/apify',
             only_posts_newer_than='2024-01-01',
@@ -503,7 +503,7 @@ def test_instagram_scraper_invalid_url_in_list() -> None:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_social_media_missing_dependency() -> None:
     """Social media tools return error when apify-client is not installed."""
-    with patch('strands_apify.utils.HAS_APIFY_CLIENT', new=False):
+    with patch('strands_apify._utils.HAS_APIFY_CLIENT', new=False):
         result = apify_instagram_scraper(search_query='test')
 
     assert result['status'] == 'error'
@@ -524,7 +524,7 @@ def test_social_media_actor_failure(mock_apify_client: MagicMock) -> None:
     """Social media tools return error when the underlying Actor run fails."""
     mock_apify_client.actor.return_value.call.return_value = MOCK_FAILED_RUN
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         result = apify_facebook_posts_scraper(page_url='https://www.facebook.com/apify')
 
     assert result['status'] == 'error'
@@ -541,7 +541,7 @@ def _run_input(mock_apify_client: MagicMock) -> dict[str, Any]:
 @pytest.mark.usefixtures('mock_apify_env')
 def test_instagram_scraper_clamps_results_limit_and_search_limit(mock_apify_client: MagicMock) -> None:
     """Results per hit and the number of search hits are both capped in the Actor input."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_instagram_scraper(search_query='webdev', results_limit=HUGE, search_limit=HUGE)
 
     run_input = _run_input(mock_apify_client)
@@ -554,12 +554,12 @@ def test_linkedin_profile_posts_keeps_its_own_lower_cap(
     monkeypatch: pytest.MonkeyPatch, mock_apify_client: MagicMock
 ) -> None:
     """The Actor's own limit of 100 applies, and a lower general ceiling wins over it."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_linkedin_profile_posts(profile_url='neal-mohan', results_limit=HUGE)
     assert _run_input(mock_apify_client)['limit'] == 100
 
     monkeypatch.setenv('STRANDS_APIFY_MAX_ITEMS', '50')
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_linkedin_profile_posts(profile_url='neal-mohan', results_limit=HUGE)
     assert _run_input(mock_apify_client)['limit'] == 50
 
@@ -567,7 +567,7 @@ def test_linkedin_profile_posts_keeps_its_own_lower_cap(
 @pytest.mark.usefixtures('mock_apify_env')
 def test_linkedin_profile_search_clamps_results_limit(mock_apify_client: MagicMock) -> None:
     """`results_limit` is capped in the Actor input."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_linkedin_profile_search(search_query='engineer', results_limit=HUGE)
 
     assert _run_input(mock_apify_client)['maxItems'] == MAX_ITEMS
@@ -576,7 +576,7 @@ def test_linkedin_profile_search_clamps_results_limit(mock_apify_client: MagicMo
 @pytest.mark.usefixtures('mock_apify_env')
 def test_twitter_scraper_clamps_results_limit(mock_apify_client: MagicMock) -> None:
     """`results_limit` is capped in the Actor input."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_twitter_scraper(search_query='web scraping', results_limit=HUGE)
 
     assert _run_input(mock_apify_client)['maxItems'] == MAX_ITEMS
@@ -585,7 +585,7 @@ def test_twitter_scraper_clamps_results_limit(mock_apify_client: MagicMock) -> N
 @pytest.mark.usefixtures('mock_apify_env')
 def test_tiktok_scraper_clamps_results_limit(mock_apify_client: MagicMock) -> None:
     """`results_limit` is capped in the Actor input."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_tiktok_scraper(search_query='python', results_limit=HUGE)
 
     assert _run_input(mock_apify_client)['resultsPerPage'] == MAX_ITEMS
@@ -594,7 +594,7 @@ def test_tiktok_scraper_clamps_results_limit(mock_apify_client: MagicMock) -> No
 @pytest.mark.usefixtures('mock_apify_env')
 def test_facebook_posts_scraper_clamps_results_limit(mock_apify_client: MagicMock) -> None:
     """`results_limit` is capped in the Actor input."""
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_facebook_posts_scraper(page_url='https://www.facebook.com/apify', results_limit=HUGE)
 
     assert _run_input(mock_apify_client)['resultsLimit'] == MAX_ITEMS
@@ -607,7 +607,7 @@ def test_items_ceiling_can_be_raised_from_the_environment(
     """`STRANDS_APIFY_MAX_ITEMS` lets a larger request through to the Actor input."""
     monkeypatch.setenv('STRANDS_APIFY_MAX_ITEMS', '5000')
 
-    with patch('strands_apify.utils.ApifyClient', return_value=mock_apify_client):
+    with patch('strands_apify._utils.ApifyClient', return_value=mock_apify_client):
         apify_twitter_scraper(search_query='web scraping', results_limit=5000)
 
     assert _run_input(mock_apify_client)['maxItems'] == 5000
